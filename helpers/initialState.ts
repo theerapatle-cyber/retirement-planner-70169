@@ -1,0 +1,27 @@
+import { FormState } from "../types";
+
+export const initialForm: FormState = {
+    currentAge: "30",
+    retireAge: "60",
+    lifeExpectancy: "85",
+    currentSavings: "200,000",
+    monthlySaving: "10,000",
+    expectedReturn: "7",
+    inflation: "3",
+    savingAt35: "0",
+    savingAt40: "0",
+    savingAt45: "0",
+    savingAt50: "0",
+    savingAt55: "0",
+    retireFundOther: "0",
+    retireMonthlyIncome: "6,000",
+    retireReturnAfter: "0",
+    retireExtraExpense: "12,000",
+    retireSpendTrendPercent: "0",
+    retireSpecialAnnual: "0",
+    legacyFund: "0",
+    retireNote: "",
+    insurancePlans: [],
+    selectedPlanId: null,
+    planName: "แผนเกษียณของฉัน",
+};

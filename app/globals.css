@@ -40,108 +40,135 @@
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
+  --animate-float: float 6s ease-in-out infinite;
+  --animate-fade-in-up: fadeInUp 0.8s cubic-bezier(0.16, 1, 0.3, 1);
+  --animate-scale-in: scaleIn 0.5s cubic-bezier(0.16, 1, 0.3, 1);
+
+  @keyframes float {
+
+    0%,
+    100% {
+      transform: translateY(0);
+    }
+
+    50% {
+      transform: translateY(-10px);
+    }
+  }
+
+  @keyframes fadeInUp {
+    from {
+      opacity: 0;
+      transform: translateY(20px);
+    }
+
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  @keyframes scaleIn {
+    from {
+      opacity: 0;
+      transform: scale(0.95);
+    }
+
+    to {
+      opacity: 1;
+      transform: scale(1);
+    }
+  }
 }
 
 :root {
-  --radius: 0.75rem;
+  --radius: 1.5rem;
 
-  /* Modern FinTech Theme - Light Mode */
-  --background: oklch(0.98 0.01 240);
-  /* Cool White */
-  --foreground: oklch(0.2 0.04 260);
-  /* Deep Navy Text */
+  /* Premium Palette - Light Mode (Refined) */
+  --background: #f8fafc;
+  --foreground: #0f172a;
 
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.2 0.04 260);
+  --card: #ffffff;
+  --card-foreground: #0f172a;
 
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.2 0.04 260);
+  --popover: #ffffff;
+  --popover-foreground: #0f172a;
 
-  /* Primary: Trustworthy Deep Blue */
-  --primary: oklch(0.5 0.2 265);
-  --primary-foreground: oklch(0.98 0 0);
+  /* Main Brand Colors */
+  --primary: #2563eb;
+  --primary-foreground: #ffffff;
 
-  --secondary: oklch(0.96 0.02 240);
-  --secondary-foreground: oklch(0.35 0.08 260);
+  --secondary: #f1f5f9;
+  --secondary-foreground: #334155;
 
-  --muted: oklch(0.96 0.01 240);
-  --muted-foreground: oklch(0.5 0.04 250);
+  --muted: #f8fafc;
+  --muted-foreground: #64748b;
 
-  --accent: oklch(0.94 0.04 260);
-  --accent-foreground: oklch(0.3 0.1 260);
+  --accent: #f8fafc;
+  --accent-foreground: #0f172a;
 
-  --destructive: oklch(0.6 0.2 25);
-  --destructive-foreground: oklch(0.98 0 0);
+  --destructive: #ef4444;
+  --destructive-foreground: #ffffff;
 
-  --border: oklch(0.92 0.02 240);
-  --input: oklch(0.94 0.02 240);
-  --ring: oklch(0.5 0.2 265);
+  --border: #e2e8f0;
+  --input: #f1f5f9;
+  --ring: #2563eb;
 
-  /* Charts */
-  --chart-1: oklch(0.5 0.2 265);
-  /* Primary Blue */
-  --chart-2: oklch(0.6 0.15 180);
-  /* Teal - Savings */
-  --chart-3: oklch(0.7 0.15 45);
-  /* Amber - Target */
-  --chart-4: oklch(0.6 0.18 310);
-  /* Purple - Expense */
-  --chart-5: oklch(0.75 0.12 85);
+  /* Data Visualization Colors */
+  --chart-1: #2563eb;
+  /* Blue */
+  --chart-2: #10b981;
+  /* Emerald */
+  --chart-3: #f59e0b;
+  /* Amber */
+  --chart-4: #8b5cf6;
+  /* Violet */
+  --chart-5: #64748b;
+  /* Slate */
 
-  --sidebar: oklch(0.99 0.005 240);
-  --sidebar-foreground: oklch(0.2 0.04 260);
-  --sidebar-primary: oklch(0.5 0.2 265);
-  --sidebar-primary-foreground: oklch(0.98 0 0);
-  --sidebar-accent: oklch(0.96 0.02 240);
-  --sidebar-accent-foreground: oklch(0.2 0.04 260);
-  --sidebar-border: oklch(0.92 0.02 240);
-  --sidebar-ring: oklch(0.5 0.2 265);
+  --sidebar: #ffffff;
+  --sidebar-foreground: #0f172a;
+  --sidebar-primary: #2563eb;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #f1f5f9;
+  --sidebar-accent-foreground: #0f172a;
+  --sidebar-border: #e2e8f0;
+  --sidebar-ring: #2563eb;
 }
 
 .dark {
-  /* Modern FinTech Theme - Dark Mode */
-  --background: oklch(0.12 0.04 260);
-  --foreground: oklch(0.98 0.01 240);
-
-  --card: oklch(0.15 0.04 260);
-  --card-foreground: oklch(0.98 0.01 240);
-
-  --popover: oklch(0.15 0.04 260);
-  --popover-foreground: oklch(0.98 0.01 240);
-
-  --primary: oklch(0.6 0.18 265);
-  --primary-foreground: oklch(0.12 0.04 260);
-
-  --secondary: oklch(0.2 0.05 260);
-  --secondary-foreground: oklch(0.98 0.01 240);
-
-  --muted: oklch(0.2 0.05 260);
-  --muted-foreground: oklch(0.65 0.04 260);
-
-  --accent: oklch(0.2 0.05 260);
-  --accent-foreground: oklch(0.98 0.01 240);
-
-  --destructive: oklch(0.6 0.2 25);
-  --destructive-foreground: oklch(0.98 0 0);
-
-  --border: oklch(0.22 0.05 260);
-  --input: oklch(0.22 0.05 260);
-  --ring: oklch(0.6 0.18 265);
-
-  --chart-1: oklch(0.6 0.18 265);
-  --chart-2: oklch(0.65 0.15 180);
-  --chart-3: oklch(0.75 0.15 45);
-  --chart-4: oklch(0.65 0.18 310);
-  --chart-5: oklch(0.8 0.12 85);
-
-  --sidebar: oklch(0.12 0.04 260);
-  --sidebar-foreground: oklch(0.98 0.01 240);
-  --sidebar-primary: oklch(0.6 0.18 265);
-  --sidebar-primary-foreground: oklch(0.12 0.04 260);
-  --sidebar-accent: oklch(0.2 0.05 260);
-  --sidebar-accent-foreground: oklch(0.98 0.01 240);
-  --sidebar-border: oklch(0.22 0.05 260);
-  --sidebar-ring: oklch(0.6 0.18 265);
+  --background: #0f172a;
+  --foreground: #f8fafc;
+  --card: #1e293b;
+  --card-foreground: #f8fafc;
+  --popover: #1e293b;
+  --popover-foreground: #f8fafc;
+  --primary: #3b82f6;
+  --primary-foreground: #ffffff;
+  --secondary: #1e293b;
+  --secondary-foreground: #f8fafc;
+  --muted: #1e293b;
+  --muted-foreground: #94a3b8;
+  --accent: #1e293b;
+  --accent-foreground: #f8fafc;
+  --destructive: #ef4444;
+  --destructive-foreground: #ffffff;
+  --border: #334155;
+  --input: #334155;
+  --ring: #3b82f6;
+  --chart-1: #3b82f6;
+  --chart-2: #10b981;
+  --chart-3: #f59e0b;
+  --chart-4: #8b5cf6;
+  --chart-5: #94a3b8;
+  --sidebar: #0f172a;
+  --sidebar-foreground: #f8fafc;
+  --sidebar-primary: #3b82f6;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #1e293b;
+  --sidebar-accent-foreground: #f8fafc;
+  --sidebar-border: #334155;
+  --sidebar-ring: #3b82f6;
 }
 
 @layer base {
@@ -150,16 +177,69 @@
   }
 
   body {
-    @apply bg-background text-foreground antialiased font-sans;
+    @apply bg-background text-foreground antialiased font-sans selection:bg-primary/20 selection:text-primary;
+    background-image:
+      radial-gradient(circle at 0% 0%, rgba(37, 99, 235, 0.03) 0%, transparent 50%),
+      radial-gradient(circle at 100% 100%, rgba(16, 185, 129, 0.03) 0%, transparent 50%);
+    background-attachment: fixed;
   }
 }
 
 @layer utilities {
   .glass-panel {
-    @apply bg-white/70 dark:bg-slate-900/70 backdrop-blur-md border border-white/40 dark:border-white/10 shadow-sm;
+    @apply bg-white/70 backdrop-blur-2xl border border-white/50 shadow-xl shadow-slate-200/50 rounded-[2rem];
   }
 
   .glass-card {
-    @apply bg-white/90 dark:bg-slate-900/90 backdrop-blur-xl border border-white/50 dark:border-white/10 shadow-lg shadow-slate-200/50 dark:shadow-black/50;
+    @apply bg-white/60 backdrop-blur-xl border border-white/60 shadow-lg shadow-slate-200/40 rounded-3xl transition-all duration-300;
+  }
+
+  .glass-card:hover {
+    @apply bg-white/80 shadow-xl shadow-slate-200/60 -translate-y-1;
+  }
+
+  /* Premium Inputs */
+  .premium-input-wrapper {
+    @apply relative transition-all duration-300;
+  }
+
+  .premium-input {
+    @apply h-14 bg-white/50 border border-slate-200 rounded-2xl px-5 text-slate-800 text-lg font-medium focus:bg-white focus:border-primary/50 focus:ring-4 focus:ring-primary/10 placeholder:text-slate-300 transition-all duration-300 w-full outline-none;
+    box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.01);
+  }
+
+  .premium-label {
+    @apply text-sm font-bold text-slate-600 mb-2 block tracking-tight uppercase opacity-80;
+  }
+
+  /* Premium Buttons */
+  .btn-primary {
+    @apply h-14 px-8 rounded-2xl bg-slate-900 text-white font-bold shadow-lg shadow-slate-900/20 hover:shadow-xl hover:shadow-slate-900/30 hover:-translate-y-0.5 active:translate-y-0 transition-all duration-300 flex items-center justify-center gap-3 text-base tracking-wide;
+  }
+
+  .btn-gradient {
+    @apply h-14 px-8 rounded-full bg-gradient-to-r from-emerald-500 to-teal-500 text-white font-bold shadow-lg shadow-emerald-500/20 hover:shadow-xl hover:shadow-emerald-500/30 hover:scale-[1.02] active:scale-[0.98] transition-all duration-300 flex items-center justify-center gap-2;
+  }
+
+  .btn-secondary {
+    @apply h-14 px-8 rounded-2xl bg-white border border-slate-200 text-slate-600 font-bold hover:bg-slate-50 hover:border-slate-300 hover:text-slate-900 transition-all duration-300 flex items-center justify-center gap-2;
+  }
+
+  .btn-icon {
+    @apply w-10 h-10 rounded-full flex items-center justify-center transition-all duration-200 hover:bg-slate-100 text-slate-500 hover:text-slate-900;
+  }
+
+  /* Text Gradients */
+  .text-gradient {
+    @apply bg-clip-text text-transparent bg-gradient-to-r from-slate-900 to-slate-600;
+  }
+
+  .text-gradient-primary {
+    @apply bg-clip-text text-transparent bg-gradient-to-r from-blue-600 to-indigo-600;
+  }
+
+  /* Layout Utilities */
+  .section-container {
+    @apply max-w-7xl mx-auto px-6 py-12;
   }
 }

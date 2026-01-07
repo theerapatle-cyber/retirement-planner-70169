@@ -1,5 +1,5 @@
 
-import { calculateRetirement } from './app/page';
+import { calculateRetirement } from './calculations/retirement';
 
 
 // Mock Inputs

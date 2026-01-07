@@ -34,1168 +34,23 @@ ChartJS.register(
   Filler
 );
 
-/* ---------- Helper (formatting) ---------- */
-const nfNoDecimal = new Intl.NumberFormat("th-TH", { maximumFractionDigits: 0 });
-const nf2 = (value: number, digits = 2) =>
-  new Intl.NumberFormat("th-TH", { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(value);
 
-const formatNumber = (value: string | number) => {
-  const num = typeof value === "string" ? Number(String(value).replace(/,/g, "") || 0) : value;
-  return isNaN(num) ? "0" : nfNoDecimal.format(num);
-};
+import { FormState, Allocation, MemberProfile, InsurancePlan } from "@/types";
+import { RetirementInputs, CalculationResult, MonteCarloResult, InsurancePlanInput, ExpenseRow } from "@/types/calculations";
+import { formatNumber, formatNumber2, formatInputDisplay, parseInputValue, round2 } from "@/helpers/formatters";
+import { initialForm } from "@/helpers/initialState";
+import { buildRetirementInputs } from "@/calculations/inputBuilder";
+import { calculateRetirement } from "@/calculations/retirement";
+import { runMonteCarlo } from "@/calculations/monteCarlo";
+import { buildProjectionSeries } from "@/calculations/projectionSeries";
+import { calculateDeathBenefitAtAge } from "@/calculations/insurance";
+import { calculateFamilySummary } from "@/calculations/familySummary";
+
+import { LoginScreen } from "@/components/LoginScreen";
+import { CollapsibleSection } from "@/components/CollapsibleSection";
+import { SmallStepButton, RoundStepButton } from "@/components/buttons";
+import { InfoIcon, CloseIcon, TargetIcon, ChevronDown, ChevronUp, TableIcon } from "@/components/icons";
 
-const formatNumber2 = (value: number, digits = 2) => {
-  return isNaN(value) ? "0" : nf2(value, digits);
-};
-
-const round2 = (num: number) => Math.round(num * 100) / 100;
-
-function formatInputDisplay(v: string | number) {
-  const num = typeof v === "string" ? Number(String(v).replace(/,/g, "") || 0) : v;
-  return isNaN(num) ? "0" : nfNoDecimal.format(num);
-}
-
-function parseInputValue(v: string | number) {
-  const num = Number(String(v || "").replace(/,/g, ""));
-  return isNaN(num) ? 0 : num;
-}
-
-/* ---------- Icons ---------- */
-const InfoIcon = (props: React.SVGProps<SVGSVGElement>) => (
-  <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" {...props}>
-    <circle cx="12" cy="12" r="10" />
-    <path d="M12 16v-4" />
-    <path d="M12 8h.01" />
-  </svg>
-);
-
-const CloseIcon = (props: React.SVGProps<SVGSVGElement>) => (
-  <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" {...props}>
-    <path d="M18 6 6 18" />
-    <path d="m6 6 12 12" />
-  </svg>
-);
-
-const TargetIcon = (props: React.SVGProps<SVGSVGElement>) => (
-  <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" {...props}>
-    <circle cx="12" cy="12" r="10" />
-    <circle cx="12" cy="12" r="6" />
-    <circle cx="12" cy="12" r="2" />
-  </svg>
-);
-
-const ChevronDown = (props: React.SVGProps<SVGSVGElement>) => (
-  <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" {...props}>
-    <path d="m6 9 6 6 6-6" />
-  </svg>
-);
-
-const ChevronUp = (props: React.SVGProps<SVGSVGElement>) => (
-  <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" {...props}>
-    <path d="m18 15-6-6-6 6" />
-  </svg>
-);
-
-const TableIcon = (props: React.SVGProps<SVGSVGElement>) => (
-  <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" {...props}>
-    <path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2h-7" />
-    <path d="M3 9h18" />
-    <path d="M9 21V9" />
-  </svg>
-);
-
-/* ---------- Types ---------- */
-type InsurancePlan = {
-  id: string;
-  active: boolean;
-  expanded?: boolean;
-  planName: string;
-  type: string;
-  coverageAge: string;
-  sumAssured: string;
-  useSurrender: boolean;
-  surrenderAge: string;
-  surrenderValue: string;
-  pensionAmount: string;
-  pensionStartAge: string;
-  pensionEndAge: string;
-  maturityAmount: string;
-  cashBackAmount: string;
-  cashBackFrequency: string;
-  assumedReturn: string;
-  pensionPercent: string;
-  unequalPension: boolean;
-  deathBenefitPrePension: string;
-  pensionTiers: { startAge: string; endAge: string; amount: string }[];
-  surrenderMode?: "single" | "table";
-  surrenderTableData?: { age: number; amount: string }[];
-};
-
-type FormState = {
-  currentAge: string;
-  retireAge: string;
-  lifeExpectancy: string;
-
-  currentSavings: string;
-  monthlySaving: string;
-  expectedReturn: string;
-  inflation: string;
-  savingAt35: string;
-  savingAt40: string;
-  savingAt45: string;
-  savingAt50: string;
-  savingAt55: string;
-
-  retireFundOther: string;
-  retireMonthlyIncome: string;
-  retireReturnAfter: string;
-  retireExtraExpense: string;
-  retireSpendTrendPercent: string;
-  retireSpecialAnnual: string;
-  legacyFund: string;
-  retireNote: string;
-
-  insurancePlans: InsurancePlan[];
-  selectedPlanId: string | null;
-
-  planName: string;
-};
-
-type Allocation = {
-  id: number;
-  name: string;
-  weight: string;
-  expectedReturn: string;
-  volatility: string;
-};
-
-type InsurancePlanInput = {
-  id: string;
-  active: boolean;
-  name: string;
-  type: string;
-  coverageAge: number;
-  sumAssured: number;
-  useSurrender: boolean;
-  surrenderAge: number;
-  surrenderValue: number;
-  pensionAmount: number;
-  pensionStartAge: number;
-  pensionEndAge: number;
-  maturityAmount: number;
-  cashBackAmount: number;
-  cashBackFrequency: number;
-  assumedReturn: number;
-  pensionPercent: number;
-  unequalPension: boolean;
-  deathBenefitPrePension: number;
-  pensionTiers: { startAge: number; endAge: number; amount: number }[];
-  surrenderMode?: "single" | "table";
-  surrenderTableData?: { age: number; amount: string }[];
-};
-
-type RetirementInputs = {
-  gender: "male" | "female";
-  currentAge: number;
-  retireAge: number;
-  lifeExpectancy: number;
-  currentSavings: number;
-  monthlySaving: number;
-  expectedReturn: number;
-  inflation: number;
-  savingMode: "flat" | "step5";
-  stepIncrements: { age: number; monthlySaving: number }[];
-  retireFundOther: number;
-  retireMonthlyIncome: number;
-  retireReturnAfter: number;
-  retireExtraExpense: number;
-  retireSpendTrendPercent: number;
-  retireSpecialAnnual: number;
-  legacyFund: number;
-  returnMode: "avg" | "custom";
-  allocations: {
-    name: string;
-    weight: number;
-    expectedReturn: number;
-    volatility: number;
-  }[];
-  insurancePlans: InsurancePlanInput[];
-};
-
-type ExpenseRow = {
-  age: number;
-  monthly: number;
-  yearly: number;
-};
-
-type CalculationResult = {
-  targetFund: number;
-  projectedFund: number;
-  gap: number;
-  yearsToRetire: number;
-  yearsInRetirement: number;
-  fvExpenseMonthly: number;
-  totalLifetimeExpense: number;
-  nominalReturnPre: number;
-  nominalReturnPost: number;
-  successProbability: number;
-  status: "enough" | "short";
-  monthlyNeeded: number;
-  expenseSchedule: ExpenseRow[];
-  fvLumpSum: number;
-  fvAnnuity: number;
-  insuranceCashInflow: number;
-};
-
-type MonteCarloResult = {
-  probability: number;
-  p5: number;
-  p50: number;
-  p95: number;
-  finalBalances: { balance: number; pass: boolean }[];
-  p5Series: number[];
-  p50Series: number[];
-  p95Series: number[];
-};
-
-/* ---------- ค่าเริ่มต้น ---------- */
-const initialForm: FormState = {
-  currentAge: "30",
-  retireAge: "60",
-  lifeExpectancy: "85",
-
-  currentSavings: "200,000",
-  monthlySaving: "10,000",
-  expectedReturn: "7",
-  inflation: "3",
-
-  savingAt35: "0",
-  savingAt40: "0",
-  savingAt45: "0",
-  savingAt50: "0",
-  savingAt55: "0",
-
-  retireFundOther: "0",
-  retireMonthlyIncome: "6,000",
-  retireReturnAfter: "0",
-  retireExtraExpense: "12,000",
-  retireSpendTrendPercent: "0",
-  retireSpecialAnnual: "0",
-  legacyFund: "0",
-  retireNote: "",
-
-  insurancePlans: [],
-  selectedPlanId: null,
-
-  planName: "แผนเกษียณของฉัน",
-};
-
-/* ---------- Logic Builder ---------- */
-function buildRetirementInputs(opts: {
-  form: FormState;
-  gender: "male" | "female";
-  savingMode: "flat" | "step5";
-  returnMode: "avg" | "custom";
-  allocations: Allocation[];
-}): RetirementInputs {
-  const { form, gender, savingMode, returnMode, allocations } = opts;
-  const num = (v: string) => {
-    const val = Number(String(v || "").replace(/,/g, ""));
-    return isNaN(val) ? 0 : val;
-  };
-
-  const stepIncrements =
-    savingMode === "step5"
-      ? [
-        { age: 35, monthlySaving: num(form.savingAt35) },
-        { age: 40, monthlySaving: num(form.savingAt40) },
-        { age: 45, monthlySaving: num(form.savingAt45) },
-        { age: 50, monthlySaving: num(form.savingAt50) },
-        { age: 55, monthlySaving: num(form.savingAt55) },
-      ]
-      : [];
-
-  const allocs =
-    returnMode === "custom"
-      ? allocations.map((a) => ({
-        name: a.name,
-        weight: Number(a.weight || 0),
-        expectedReturn: Number(a.expectedReturn || 0),
-        volatility: Number(a.volatility || 0),
-      }))
-      : [];
-
-  const insurancePlans = form.insurancePlans.map(p => ({
-    id: p.id,
-    active: p.active,
-    name: p.planName,
-    type: p.type,
-    coverageAge: num(p.coverageAge),
-    sumAssured: num(p.sumAssured),
-    useSurrender: p.type === "ชั่วระยะเวลา" ? false : p.useSurrender,
-    surrenderAge: num(p.surrenderAge),
-    surrenderValue: num(p.surrenderValue),
-    pensionAmount: num(p.pensionAmount),
-    pensionStartAge: num(p.pensionStartAge),
-    pensionEndAge: num(p.pensionEndAge),
-    maturityAmount: num(p.maturityAmount),
-    cashBackAmount: num(p.cashBackAmount),
-    cashBackFrequency: num(p.cashBackFrequency) || 1,
-    assumedReturn: p.type === "Unit Linked" ? 0 : num(p.assumedReturn),
-    pensionPercent: num(p.pensionPercent),
-    unequalPension: p.unequalPension,
-    deathBenefitPrePension: num(p.deathBenefitPrePension),
-    pensionTiers: (p.pensionTiers || []).map(t => ({
-      startAge: num(t.startAge),
-      endAge: num(t.endAge),
-      amount: num(t.amount)
-    })),
-  }));
-
-  return {
-    gender,
-    currentAge: num(form.currentAge),
-    retireAge: num(form.retireAge),
-    lifeExpectancy: num(form.lifeExpectancy),
-    currentSavings: num(form.currentSavings),
-    monthlySaving: num(form.monthlySaving),
-    expectedReturn: num(form.expectedReturn),
-    inflation: num(form.inflation),
-    savingMode,
-    stepIncrements,
-    retireFundOther: num(form.retireFundOther),
-    retireMonthlyIncome: num(form.retireMonthlyIncome),
-    retireReturnAfter: num(form.retireReturnAfter),
-    retireExtraExpense: num(form.retireExtraExpense),
-    retireSpendTrendPercent: num(form.retireSpendTrendPercent),
-    retireSpecialAnnual: num(form.retireSpecialAnnual),
-    legacyFund: num(form.legacyFund),
-    returnMode,
-    allocations: allocs,
-    insurancePlans,
-  };
-}
-
-/* ========================
-   (CORE CALCULATION LOGIC)
-   ======================== */
-export function calculateRetirement(inputs: RetirementInputs): CalculationResult {
-  const {
-    currentAge,
-    retireAge,
-    lifeExpectancy,
-    currentSavings,
-    monthlySaving,
-    expectedReturn,
-    inflation,
-    savingMode,
-    stepIncrements,
-    retireFundOther,
-    retireMonthlyIncome,
-    retireReturnAfter,
-    retireExtraExpense,
-    legacyFund,
-    insurancePlans
-  } = inputs;
-
-
-
-
-
-  const yearsToRetire = Math.max(0, retireAge - currentAge);
-  const yearsInRetirement = Math.max(0, lifeExpectancy - retireAge);
-
-  const r_inf = inflation / 100;
-  const r_pre_nominal = expectedReturn / 100;
-  const r_post_nominal = retireReturnAfter / 100;
-
-  // Logic: เงินไหลเข้าจากประกัน (เวนคืน)
-  let insuranceCashInflow = 0;
-
-  // 1. Projected Fund (เงินออมสะสมฝั่ง Wealth)
-  let wealth = currentSavings;
-  for (let i = 0; i < yearsToRetire; i++) {
-    const age = currentAge + i;
-    let currentMonthlySaving = monthlySaving;
-    if (savingMode === "step5") {
-      for (const step of stepIncrements) {
-        if (age >= step.age && step.monthlySaving > 0) {
-          currentMonthlySaving = step.monthlySaving;
-        }
-      }
-    }
-    const annualSaving = currentMonthlySaving * 12;
-    const investmentReturn = wealth * r_pre_nominal;
-
-    // Check Insurance Inflow (Pre-Retirement)
-    let extraInflow = 0;
-    insurancePlans.forEach((plan: InsurancePlanInput) => {
-      if (!plan.active) return;
-
-      // 1. Surrender Logic
-      if (plan.useSurrender && plan.surrenderValue > 0 && age === plan.surrenderAge) {
-        extraInflow += plan.surrenderValue;
-      }
-
-      // 2. Maturity (Endowment)
-      if (plan.type === "สะสมทรัพย์" && age === plan.coverageAge) {
-        extraInflow += plan.maturityAmount;
-      }
-
-      // 3. Cash Back (Endowment)
-      if (plan.type === "สะสมทรัพย์" && plan.cashBackAmount > 0) {
-        const policyYear = age - currentAge;
-        if (policyYear > 0 && policyYear % plan.cashBackFrequency === 0 && age <= plan.coverageAge) {
-          extraInflow += plan.cashBackAmount;
-        }
-      }
-
-      // 4. Pension (Annuity)
-      if (plan.type === "บำนาญ") {
-        if (plan.unequalPension && plan.pensionTiers && plan.pensionTiers.length > 0) {
-          for (const tier of plan.pensionTiers) {
-            if (age >= tier.startAge && age <= tier.endAge) {
-              extraInflow += tier.amount;
-            }
-          }
-        } else {
-          let pensionAmt = plan.pensionAmount;
-          if (plan.pensionPercent > 0) {
-            pensionAmt = (plan.sumAssured * plan.pensionPercent) / 100;
-          }
-          if (age >= plan.pensionStartAge && age <= plan.pensionEndAge) {
-            extraInflow += pensionAmt;
-          }
-        }
-      }
-    });
-
-    if (extraInflow > 0) {
-      insuranceCashInflow += extraInflow;
-    }
-
-    wealth = wealth + investmentReturn + annualSaving + extraInflow;
-  }
-
-  // Check Insurance Inflow (At Retirement Exact Year)
-  let retireYearInflow = 0;
-  insurancePlans.forEach((plan: InsurancePlanInput) => {
-    if (!plan.active) return;
-
-    if (plan.useSurrender && plan.surrenderValue > 0 && retireAge === plan.surrenderAge) {
-      retireYearInflow += plan.surrenderValue;
-    }
-
-    if (plan.type === "สะสมทรัพย์" && retireAge === plan.coverageAge) {
-      retireYearInflow += plan.maturityAmount;
-    }
-    if (plan.type === "สะสมทรัพย์" && plan.cashBackAmount > 0) {
-      const policyYear = retireAge - currentAge;
-      if (policyYear > 0 && policyYear % plan.cashBackFrequency === 0 && retireAge <= plan.coverageAge) {
-        retireYearInflow += plan.cashBackAmount;
-      }
-    }
-    if (plan.type === "บำนาญ") {
-      if (plan.unequalPension && plan.pensionTiers && plan.pensionTiers.length > 0) {
-        for (const tier of plan.pensionTiers) {
-          if (retireAge >= tier.startAge && retireAge <= tier.endAge) {
-            retireYearInflow += tier.amount;
-          }
-        }
-      } else {
-        let pensionAmt = plan.pensionAmount;
-        if (plan.pensionPercent > 0) {
-          pensionAmt = (plan.sumAssured * plan.pensionPercent) / 100;
-        }
-        if (retireAge >= plan.pensionStartAge && retireAge <= plan.pensionEndAge) {
-          retireYearInflow += pensionAmt;
-        }
-      }
-    }
-  });
-
-  if (retireYearInflow > 0) {
-    wealth += retireYearInflow;
-    insuranceCashInflow += retireYearInflow;
-  }
-
-  wealth += (retireFundOther || 0);
-  const projectedFund = wealth;
-
-  const fvLumpSum = currentSavings * Math.pow(1 + r_pre_nominal, yearsToRetire);
-  const annualPmt = monthlySaving * 12;
-  let fvAnnuity = 0;
-  if (Math.abs(r_pre_nominal) < 1e-9) {
-    fvAnnuity = annualPmt * yearsToRetire;
-  } else {
-    fvAnnuity = annualPmt * ((Math.pow(1 + r_pre_nominal, yearsToRetire) - 1) / r_pre_nominal);
-  }
-
-  // 2. Expense Schedule
-  let valAtRetire = retireExtraExpense * Math.pow(1 + r_inf, yearsToRetire);
-  let runningExpenseMonthly = round2(valAtRetire);
-
-  const expenseSchedule: ExpenseRow[] = [];
-
-  for (let i = 0; i <= yearsInRetirement; i++) {
-    const yearlyExp = round2(runningExpenseMonthly * 12);
-    expenseSchedule.push({
-      age: retireAge + i,
-      monthly: runningExpenseMonthly,
-      yearly: yearlyExp
-    });
-    const nextVal = runningExpenseMonthly * (1 + r_inf);
-    runningExpenseMonthly = round2(nextVal);
-  }
-
-  const totalLifetimeExpense = expenseSchedule.reduce((sum, item) => sum + item.yearly, 0);
-
-  // 3. Target Fund (Backward Calculation)
-  let neededCapital = legacyFund;
-
-  for (let i = expenseSchedule.length - 1; i >= 0; i--) {
-    const age = expenseSchedule[i].age;
-    const expenseThisYear = expenseSchedule[i].yearly;
-    const incomeThisYear = retireMonthlyIncome * 12;
-
-    // Check Insurance Inflow (Post-Retirement)
-    let extraInflow = 0;
-    insurancePlans.forEach((plan: InsurancePlanInput) => {
-      if (!plan.active) return;
-
-      if (plan.useSurrender && plan.surrenderValue > 0 && age === plan.surrenderAge) {
-        extraInflow += plan.surrenderValue;
-      }
-
-      if (plan.type === "สะสมทรัพย์" && age === plan.coverageAge) {
-        extraInflow += plan.maturityAmount;
-      }
-      if (plan.type === "สะสมทรัพย์" && plan.cashBackAmount > 0) {
-        const policyYear = age - currentAge;
-        if (policyYear > 0 && policyYear % plan.cashBackFrequency === 0 && age <= plan.coverageAge) {
-          extraInflow += plan.cashBackAmount;
-        }
-      }
-      if (plan.type === "บำนาญ") {
-        if (plan.unequalPension && plan.pensionTiers && plan.pensionTiers.length > 0) {
-          for (const tier of plan.pensionTiers) {
-            if (age >= tier.startAge && age <= tier.endAge) {
-              extraInflow += tier.amount;
-            }
-          }
-        } else {
-          let pensionAmt = plan.pensionAmount;
-          if (plan.pensionPercent > 0) {
-            pensionAmt = (plan.sumAssured * plan.pensionPercent) / 100;
-          }
-          if (age >= plan.pensionStartAge && age <= plan.pensionEndAge) {
-            extraInflow += pensionAmt;
-          }
-        }
-      }
-    });
-
-    if (extraInflow > 0) {
-      insuranceCashInflow += extraInflow;
-    }
-
-    const netFlow = expenseThisYear - incomeThisYear - extraInflow;
-    neededCapital = (neededCapital + netFlow) / (1 + r_post_nominal);
-  }
-  const targetFund = neededCapital;
-
-  // 4. Monthly Needed
-  let monthlyNeeded = 0;
-  if (yearsToRetire > 0) {
-    const n = yearsToRetire;
-    const r = r_pre_nominal;
-    const fvCurrentSavings = currentSavings * Math.pow(1 + r, n);
-
-    let fvInsurancePreRetire = 0;
-    // This part is tricky with multiple plans. We need to sum FV of all pre-retire inflows?
-    // Or just simplify: The shortfall calculation assumes we need X at retirement.
-    // If we have insurance inflows BEFORE retirement, they reduce the needed savings.
-    // But we already accounted for them in 'projectedFund' logic?
-    // Actually, 'monthlyNeeded' is a separate calculation to tell user "how much MORE to save".
-    // It subtracts fvCurrentSavings. It should also subtract FV of any insurance inflows that happen BEFORE retirement.
-
-    insurancePlans.forEach(plan => {
-      if (!plan.active) return;
-      // Surrender before retirement
-      if (plan.useSurrender && plan.surrenderValue > 0 && plan.surrenderAge < retireAge) {
-        const yearsToGrow = retireAge - plan.surrenderAge;
-        fvInsurancePreRetire += plan.surrenderValue * Math.pow(1 + r, yearsToGrow);
-      }
-      // Maturity before retirement
-      if (plan.type === "สะสมทรัพย์" && plan.coverageAge < retireAge) {
-        const yearsToGrow = retireAge - plan.coverageAge;
-        fvInsurancePreRetire += plan.maturityAmount * Math.pow(1 + r, yearsToGrow);
-      }
-      // Cash Back before retirement
-      if (plan.type === "สะสมทรัพย์" && plan.cashBackAmount > 0) {
-        // Iterate years
-        for (let a = currentAge; a < retireAge; a++) {
-          const policyYear = a - currentAge;
-          if (policyYear > 0 && policyYear % plan.cashBackFrequency === 0 && a <= plan.coverageAge) {
-            const yearsToGrow = retireAge - a;
-            fvInsurancePreRetire += plan.cashBackAmount * Math.pow(1 + r, yearsToGrow);
-          }
-        }
-      }
-      // Pension before retirement? (Unlikely but possible if pension starts early)
-      if (plan.type === "บำนาญ" && plan.pensionStartAge < retireAge) {
-        // ... similar logic
-        // For simplicity, let's assume pension starts at or after retirement usually. 
-        // If it starts before, it's income.
-      }
-    });
-
-    const shortfall = targetFund - (fvCurrentSavings + fvInsurancePreRetire);
-
-    if (shortfall > 0) {
-      if (Math.abs(r) < 1e-9) {
-        monthlyNeeded = shortfall / (n * 12);
-      } else {
-        const annuityFactor = (Math.pow(1 + r, n) - 1) / r;
-        const annualSavingNeeded = shortfall / annuityFactor;
-        monthlyNeeded = annualSavingNeeded / 12;
-      }
-    }
-  }
-  monthlyNeeded = Math.max(0, monthlyNeeded);
-
-  const gap = projectedFund - targetFund;
-  const status: "enough" | "short" = gap >= -1 ? "enough" : "short";
-  const successProbability = targetFund <= 0 ? 100 : Math.min(100, (projectedFund / targetFund) * 100);
-  const fvExpenseMonthly = expenseSchedule.length > 0 ? expenseSchedule[0].monthly : 0;
-
-  return {
-    targetFund,
-    projectedFund,
-    gap,
-    yearsToRetire,
-    yearsInRetirement,
-    fvExpenseMonthly,
-    totalLifetimeExpense,
-    nominalReturnPre: r_pre_nominal,
-    nominalReturnPost: r_post_nominal,
-    successProbability,
-    status,
-    monthlyNeeded,
-    expenseSchedule,
-    fvLumpSum,
-    fvAnnuity,
-    insuranceCashInflow
-  };
-}
-
-/* ---------- Monte Carlo (Update Logic) ---------- */
-function runMonteCarlo(inputs: RetirementInputs, numSimulations = 1500, volatility = 0.06): MonteCarloResult {
-  const {
-    currentAge,
-    retireAge,
-    lifeExpectancy,
-    currentSavings,
-    monthlySaving,
-    expectedReturn,
-    inflation,
-    retireExtraExpense,
-    retireMonthlyIncome,
-    retireReturnAfter,
-    retireFundOther,
-    legacyFund,
-    insurancePlans
-  } = inputs;
-
-  const yearsToRetire = Math.max(0, retireAge - currentAge);
-  const totalYears = Math.max(0, lifeExpectancy - currentAge);
-  const r_inf = inflation / 100;
-  const r_pre = expectedReturn / 100;
-  const r_post = retireReturnAfter / 100;
-
-  const sims: number[][] = [];
-  const finalBalances: { balance: number; pass: boolean }[] = [];
-  let successCount = 0;
-
-  for (let s = 0; s < numSimulations; s++) {
-    let balance = currentSavings;
-    const series: number[] = [];
-    for (let y = 0; y <= totalYears; y++) {
-      const age = currentAge + y;
-      series.push(balance);
-
-      // Insurance Inflow Logic (Sum of all plans)
-      let insuranceInflow = 0;
-      insurancePlans.forEach((plan: InsurancePlanInput) => {
-        if (!plan.active) return;
-
-        // 1. Surrender Logic
-        if (plan.useSurrender && plan.surrenderValue > 0 && age === plan.surrenderAge) {
-          insuranceInflow += plan.surrenderValue;
-        }
-
-        // 2. Maturity (Endowment)
-        if (plan.type === "สะสมทรัพย์" && age === plan.coverageAge) {
-          insuranceInflow += plan.maturityAmount;
-        }
-
-        // 3. Cash Back (Endowment)
-        if (plan.type === "สะสมทรัพย์" && plan.cashBackAmount > 0) {
-          const policyYear = age - currentAge; // Assuming policy starts at currentAge
-          if (policyYear > 0 && policyYear % plan.cashBackFrequency === 0 && age <= plan.coverageAge) {
-            insuranceInflow += plan.cashBackAmount;
-          }
-        }
-
-        // 4. Pension (Annuity)
-        if (plan.type === "บำนาญ") {
-          if (plan.unequalPension && plan.pensionTiers && plan.pensionTiers.length > 0) {
-            for (const tier of plan.pensionTiers) {
-              if (age >= tier.startAge && age <= tier.endAge) {
-                insuranceInflow += tier.amount;
-              }
-            }
-          } else {
-            let pensionAmt = plan.pensionAmount;
-            if (plan.pensionPercent > 0) {
-              pensionAmt = (plan.sumAssured * plan.pensionPercent) / 100;
-            }
-            if (age >= plan.pensionStartAge && age <= plan.pensionEndAge) {
-              insuranceInflow += pensionAmt;
-            }
-          }
-        }
-      });
-
-      if (age < retireAge) {
-        const ret = randomNormal(r_pre, volatility);
-        balance = balance * (1 + ret);
-        balance += monthlySaving * 12;
-        balance += insuranceInflow;
-      } else if (age === retireAge) {
-        const ret = randomNormal(r_pre, volatility);
-        balance = balance * (1 + ret);
-        balance += (retireFundOther || 0);
-        balance += insuranceInflow;
-      } else {
-        const ret = randomNormal(r_post, volatility);
-        balance = balance * (1 + ret);
-        const yearsInRetireSoFar = age - retireAge - 1;
-        const expenseThisYear = (retireExtraExpense * 12) * Math.pow(1 + r_inf, yearsToRetire + Math.max(0, yearsInRetireSoFar));
-        const incomeThisYear = retireMonthlyIncome * 12;
-        const withdraw = Math.max(0, expenseThisYear - incomeThisYear);
-
-        balance += insuranceInflow;
-        balance -= withdraw;
-      }
-      if (!Number.isFinite(balance)) balance = 0;
-    }
-
-    const everZeroDuringRetire = series.some((v, idx) => {
-      const age = currentAge + idx;
-      if (age < retireAge) return false;
-      return v <= 0;
-    });
-
-    const finalBalance = series[series.length - 1] || 0;
-    const passed = !everZeroDuringRetire && finalBalance >= (legacyFund || 0);
-    if (passed) successCount++;
-    sims.push(series);
-    finalBalances.push({ balance: finalBalance, pass: passed });
-  }
-
-  const p5Series: number[] = [];
-  const p50Series: number[] = [];
-  const p95Series: number[] = [];
-
-  for (let y = 0; y <= totalYears; y++) {
-    const arr = sims.map((s) => Math.max(0, s[y] || 0)).sort((a, b) => a - b);
-    const n = arr.length;
-    if (n === 0) {
-      p5Series.push(0); p50Series.push(0); p95Series.push(0);
-    } else {
-      const idx = (p: number) => Math.floor((n - 1) * p);
-      p5Series.push(arr[idx(0.05)]);
-      p50Series.push(arr[idx(0.5)]);
-      p95Series.push(arr[idx(0.95)]);
-    }
-  }
-  const finalIndex = Math.max(0, totalYears);
-  return {
-    probability: successCount / numSimulations,
-    p5: p5Series[finalIndex] || 0,
-    p50: p50Series[finalIndex] || 0,
-    p95: p95Series[finalIndex] || 0,
-    finalBalances,
-    p5Series, p50Series, p95Series
-  };
-}
-
-function randomNormal(mean = 0, stdDev = 1) {
-  let u = 0, v = 0;
-  while (u === 0) u = Math.random();
-  while (v === 0) v = Math.random();
-  const z = Math.sqrt(-2.0 * Math.log(u)) * Math.cos(2.0 * Math.PI * v);
-  return z * stdDev + mean;
-}
-
-/* ---------- Projection Series Builder ---------- */
-function buildProjectionSeries(inputs: RetirementInputs, result: any) {
-  const {
-    currentAge, retireAge, lifeExpectancy, currentSavings, monthlySaving, expectedReturn,
-    savingMode, stepIncrements, returnMode, allocations, inflation,
-    retireFundOther, retireMonthlyIncome, retireExtraExpense, retireSpecialAnnual, retireReturnAfter,
-    insurancePlans
-  } = inputs as RetirementInputs & {
-    lifeExpectancy: number; inflation: number; retireFundOther: number; legacyFund: number;
-    retireMonthlyIncome: number; retireExtraExpense: number; retireSpecialAnnual: number; retireReturnAfter: number;
-  };
-
-  const startAge = Math.max(0, Math.floor(Number(currentAge) || 0));
-  const endAge = Math.max(startAge, Math.floor(Number(lifeExpectancy) || startAge));
-  const totalYears = endAge - startAge;
-
-  let r_pre = expectedReturn / 100;
-  if (returnMode === "custom" && allocations.length > 0) {
-    const sumW = allocations.reduce((s, a) => s + (a.weight || 0), 0);
-    if (sumW > 0) {
-      const r = allocations.reduce((s, a) => s + (a.weight || 0) * (a.expectedReturn || 0), 0) / sumW;
-      r_pre = r / 100;
-    }
-  }
-
-  const r_post = retireReturnAfter / 100;
-  const r_inf = (inflation || 0) / 100;
-  const expenseAnnualAtRetire = (retireExtraExpense * 12) * Math.pow(1 + r_inf, Math.max(0, retireAge - startAge));
-  const incomeAnnualAtRetire = (retireMonthlyIncome * 12);
-  const specialAnnualAtRetire = (retireSpecialAnnual || 0) * Math.pow(1 + r_inf, Math.max(0, retireAge - startAge));
-
-  const labels: string[] = [];
-  const actual: number[] = [];
-  const required: number[] = [];
-
-  let balance = currentSavings || 0;
-  const targetTotal = result.targetFund || 0;
-
-  for (let y = 0; y <= totalYears; y++) {
-    const age = startAge + y;
-    labels.push(String(age));
-
-    // Insurance Inflow Check (Sum of all plans)
-    let insuranceInflow = 0;
-    insurancePlans.forEach((plan: InsurancePlanInput) => {
-      if (!plan.active) return;
-
-      // 1. Surrender Logic
-      if (plan.useSurrender && plan.surrenderValue > 0 && age === plan.surrenderAge) {
-        insuranceInflow += plan.surrenderValue;
-      }
-
-      // 2. Maturity (Endowment)
-      if (plan.type === "สะสมทรัพย์" && age === plan.coverageAge) {
-        insuranceInflow += plan.maturityAmount;
-      }
-
-      // 3. Cash Back (Endowment)
-      if (plan.type === "สะสมทรัพย์" && plan.cashBackAmount > 0) {
-        const policyYear = age - currentAge;
-        if (policyYear > 0 && policyYear % plan.cashBackFrequency === 0 && age <= plan.coverageAge) {
-          insuranceInflow += plan.cashBackAmount;
-        }
-      }
-
-      // 4. Pension (Annuity)
-      if (plan.type === "บำนาญ") {
-        if (plan.unequalPension && plan.pensionTiers && plan.pensionTiers.length > 0) {
-          for (const tier of plan.pensionTiers) {
-            if (age >= tier.startAge && age <= tier.endAge) {
-              insuranceInflow += tier.amount;
-            }
-          }
-        } else {
-          let pensionAmt = plan.pensionAmount;
-          if (plan.pensionPercent > 0) {
-            pensionAmt = (plan.sumAssured * plan.pensionPercent) / 100;
-          }
-          if (age >= plan.pensionStartAge && age <= plan.pensionEndAge) {
-            insuranceInflow += pensionAmt;
-          }
-        }
-      }
-    });
-
-    if (y > 0) {
-      if (age <= retireAge) {
-        balance = balance * (1 + r_pre);
-        let monthly = monthlySaving || 0;
-        if (savingMode === "step5" && stepIncrements && stepIncrements.length > 0) {
-          for (const step of stepIncrements) {
-            if (age - 1 >= step.age && step.monthlySaving > 0) {
-              monthly = step.monthlySaving;
-            }
-          }
-        }
-        balance += monthly * 12;
-        balance += insuranceInflow;
-      } else {
-        balance = balance * (1 + r_post);
-        const yearsInRetireSoFar = age - retireAge - 1;
-        const expenseThisYear = expenseAnnualAtRetire * Math.pow(1 + r_inf, Math.max(0, yearsInRetireSoFar));
-        const specialThisYear = specialAnnualAtRetire * Math.pow(1 + r_inf, Math.max(0, yearsInRetireSoFar));
-        const incomeThisYear = incomeAnnualAtRetire;
-        const netWithdrawal = Math.max(0, expenseThisYear + specialThisYear - incomeThisYear);
-
-        balance += insuranceInflow;
-        balance -= netWithdrawal;
-        if (!Number.isFinite(balance) || balance < 0) balance = Math.max(0, balance);
-      }
-    } else {
-      // Initial year inflow check (e.g. if surrender immediately? unlikely but consistent)
-      if (insuranceInflow > 0) {
-        balance += insuranceInflow;
-      }
-    }
-
-    if (age === retireAge && y > 0) {
-      balance += (retireFundOther || 0);
-    }
-
-    actual.push(Math.max(0, balance));
-    required.push(targetTotal);
-  }
-
-  return { labels, actual, required };
-}
-
-/* ---------- Components ---------- */
-const SmallStepButton: React.FC<React.ButtonHTMLAttributes<HTMLButtonElement>> = ({ children, ...props }) => (
-  <button
-    {...props}
-    type="button"
-    className="flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-card text-xs font-semibold text-muted-foreground hover:bg-secondary hover:text-foreground transition-all shadow-sm"
-  >
-    {children}
-  </button>
-);
-
-// ปุ่มกลมใหญ่ขึ้นนิดนึงสำหรับในฟอร์มประกัน (ตามรูป)
-const RoundStepButton: React.FC<React.ButtonHTMLAttributes<HTMLButtonElement>> = ({ children, ...props }) => (
-  <button
-    {...props}
-    type="button"
-    className="flex h-9 w-9 items-center justify-center rounded-full border border-border bg-card text-base text-muted-foreground hover:bg-secondary hover:text-foreground transition-all shadow-sm"
-  >
-    {children}
-  </button>
-);
-
-/* ---------- Family Types ---------- */
-type MemberProfile = {
-  id: string;
-  name: string;
-  relation: "self" | "spouse" | "child" | "father" | "mother" | "relative";
-  // Store all state relevant to a plan
-  form: FormState;
-  gender: "male" | "female";
-  savingMode: "flat" | "step5";
-  returnMode: "avg" | "custom";
-  retireSpendMode: "flat" | "step5";
-  allocations: Allocation[];
-};
-
-/* ---------- Login Screen Component ---------- */
-/* ---------- Login Screen Component (Premium Design) ---------- */
-const LoginScreen = ({ onLogin }: { onLogin: (name: string) => void }) => {
-  const [name, setName] = React.useState("User");
-
-  return (
-    <div className="min-h-screen bg-[#F8FAFC] flex flex-col items-center justify-center p-4 relative overflow-hidden font-sans selection:bg-indigo-500/30">
-      {/* Animated Background Mesh */}
-      <div className="absolute inset-0 w-full h-full overflow-hidden z-0 pointer-events-none">
-        <div className="absolute top-[-10%] left-[-10%] w-[50vw] h-[50vw] rounded-full bg-blue-500/20 blur-[100px] animate-in fade-in zoom-in duration-1000" />
-        <div className="absolute bottom-[-10%] right-[-10%] w-[50vw] h-[50vw] rounded-full bg-indigo-500/20 blur-[100px] animate-in fade-in zoom-in duration-1000 delay-300" />
-        <div className="absolute top-[40%] left-[40%] w-[30vw] h-[30vw] rounded-full bg-emerald-400/10 blur-[80px] animate-pulse delay-700" />
-      </div>
-
-      <div className="w-full max-w-6xl h-[85vh] max-h-[800px] grid grid-cols-1 lg:grid-cols-12 shadow-[0_40px_100px_-15px_rgba(0,0,0,0.1)] rounded-[32px] overflow-hidden z-10 bg-white/80 backdrop-blur-2xl ring-1 ring-white/50 animate-in fade-in slide-in-from-bottom-8 duration-700 relative">
-
-        {/* Decorative branding overlay */}
-        <div className="absolute top-6 left-8 z-20 flex items-center gap-2 lg:hidden">
-          <div className="w-8 h-8 bg-blue-600 rounded-lg flex items-center justify-center text-white font-bold shadow-lg shadow-blue-600/30">R</div>
-          <span className="font-bold text-slate-800 tracking-tight">Retirement Planner</span>
-        </div>
-
-        {/* Left Side: Illustration & Value Prop (7 cols) */}
-        <div className="hidden lg:flex lg:col-span-7 bg-gradient-to-br from-slate-900 via-blue-900 to-slate-900 text-white relative flex-col justify-between p-16 overflow-hidden">
-          {/* Abstract Pattern */}
-          <div className="absolute inset-0 opacity-20" style={{ backgroundImage: "radial-gradient(#ffffff 1px, transparent 1px)", backgroundSize: "32px 32px" }}></div>
-
-          {/* Glowing Orbs */}
-          <div className="absolute top-1/4 right-1/4 w-64 h-64 bg-blue-500/30 rounded-full blur-[64px] mix-blend-screen animate-pulse"></div>
-          <div className="absolute bottom-0 left-0 w-96 h-96 bg-indigo-500/20 rounded-full blur-[80px] mix-blend-screen"></div>
-
-          <div className="relative z-10">
-            <div className="flex items-center gap-3 mb-8">
-              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white/10 backdrop-blur-md text-white shadow-inner ring-1 ring-white/20">
-                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2v20" /><path d="M2 12h20" /><path d="m4.93 4.93 14.14 14.14" /><path d="m19.07 4.93-14.14 14.14" /></svg>
-              </div>
-              <span className="text-xl font-bold tracking-tight text-blue-50">Retirement Planner</span>
-            </div>
-
-            <h1 className="text-5xl font-bold leading-tight tracking-tight mb-6">
-              วางแผนอนาคต<br />
-              <span className="text-transparent bg-clip-text bg-gradient-to-r from-blue-200 to-indigo-200">เพื่อชีวิตที่คุณเลือกได้</span>
-            </h1>
-            <p className="text-blue-100/80 text-lg font-light leading-relaxed max-w-lg">
-              ไม่ใช่แค่เครื่องมือคำนวณ แต่คือแผนที่นำทางสู่ความมั่นคงทางการเงิน ด้วยระบบจำลองสถานการณ์อัจฉริยะที่เข้าใจง่ายและแม่นยำ
-            </p>
-          </div>
-
-          {/* Feature Highlights */}
-          <div className="relative z-10 grid grid-cols-2 gap-8 mt-12">
-            <div className="space-y-3">
-              <div className="w-12 h-12 rounded-2xl bg-white/5 flex items-center justify-center border border-white/10 text-emerald-300">
-                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18" /><polyline points="17 6 23 6 23 12" /></svg>
-              </div>
-              <h3 className="font-semibold text-white">Visual Analytics</h3>
-              <p className="text-xs text-blue-200/60 leading-relaxed">เห็นภาพการเติบโตของสินทรัพย์ด้วยกราฟที่เข้าใจง่าย</p>
-            </div>
-            <div className="space-y-3">
-              <div className="w-12 h-12 rounded-2xl bg-white/5 flex items-center justify-center border border-white/10 text-indigo-300">
-                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2v20" /><path d="M2 12h20" /><path d="m4.93 4.93 14.14 14.14" /><path d="m19.07 4.93-14.14 14.14" /></svg>
-              </div>
-              <h3 className="font-semibold text-white">Monte Carlo Sim</h3>
-              <p className="text-xs text-blue-200/60 leading-relaxed">ประเมินความเสี่ยงด้วยการจำลองสถานการณ์กว่า 1,000 รูปแบบ</p>
-            </div>
-          </div>
-
-          <div className="relative z-10 pt-8 border-t border-white/10 flex justify-between items-end">
-            <div className="text-[10px] text-blue-300/40 uppercase tracking-widest font-semibold">
-              Financial Freedom OS v2.0
-            </div>
-          </div>
-        </div>
-
-        {/* Right Side: Login Form (5 cols) */}
-        <div className="col-span-1 lg:col-span-5 flex flex-col justify-center p-10 lg:p-16 bg-white/60 relative">
-          <div className="absolute top-0 right-0 p-8 hidden lg:block">
-            <div className="flex gap-1">
-              <div className="w-3 h-3 rounded-full bg-slate-200"></div>
-              <div className="w-3 h-3 rounded-full bg-slate-200"></div>
-              <div className="w-3 h-3 rounded-full bg-slate-200"></div>
-            </div>
-          </div>
-
-          <div className="max-w-sm w-full mx-auto">
-            <div className="mb-10 text-center lg:text-left">
-              <span className="px-3 py-1 rounded-full bg-blue-50 text-blue-600 text-[10px] font-bold uppercase tracking-wider mb-4 inline-block">Welcome Back</span>
-              <h2 className="text-3xl font-bold text-slate-800 mb-2 tracking-tight">เริ่มต้นวางแผน</h2>
-              <p className="text-sm text-slate-500">กรอกชื่อของคุณเพื่อเข้าสู่ระบบจำลอง (Demo)</p>
-            </div>
-
-            <div className="space-y-6">
-              <div className="space-y-3 group">
-                <label className="text-xs font-bold text-slate-700 uppercase tracking-wide flex items-center justify-between">
-                  <span>ชื่อผู้ใช้งาน</span>
-                  <span className="text-[10px] text-slate-400 font-normal group-focus-within:text-blue-500 transition-colors">ระบุอะไรก็ได้</span>
-                </label>
-                <div className="relative">
-                  <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-slate-400">
-                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></svg>
-                  </div>
-                  <input
-                    className="w-full h-12 pl-11 pr-4 rounded-xl border border-slate-200 bg-white shadow-sm text-sm focus:outline-none focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all font-medium text-slate-800 placeholder:text-slate-300"
-                    placeholder="เช่น สมชาย ใจดี"
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    onKeyDown={(e) => e.key === 'Enter' && onLogin(name || "User")}
-                  />
-                </div>
-              </div>
-
-              <div className="pt-2">
-                <Button
-                  onClick={() => onLogin(name || "User")}
-                  className="w-full h-12 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold shadow-lg shadow-blue-600/30 transition-all hover:scale-[1.02] active:scale-[0.98] flex items-center justify-center gap-2"
-                >
-                  <span>เข้าสู่ระบบ</span>
-                  <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="5" y1="12" x2="19" y2="12" /><polyline points="12 5 19 12 12 19" /></svg>
-                </Button>
-              </div>
-
-              <div className="relative py-4">
-                <div className="absolute inset-0 flex items-center">
-                  <span className="w-full border-t border-slate-100" />
-                </div>
-                <div className="relative flex justify-center text-xs uppercase">
-                  <span className="bg-white/60 px-2 text-slate-400">หรือ</span>
-                </div>
-              </div>
-
-              <div className="text-center">
-                <button onClick={() => onLogin("Guest")} className="text-xs font-semibold text-slate-500 hover:text-blue-600 transition-colors">
-                  เข้าใช้งานแบบ Guest Mode (ไม่ต้องกรอกชื่อ)
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Footer simple mark */}
-      <div className="absolute bottom-4 text-[10px] text-slate-400 font-medium">
-        Secure • Private • No Data Leaving Your Browser
-      </div>
-    </div>
-  );
-};
-
-/* ---------- Collapsible Section Component ---------- */
-const CollapsibleSection = ({
-  title,
-  icon,
-  iconColorClass,
-  defaultOpen = false,
-  children
-}: {
-  title: string;
-  icon?: React.ReactNode;
-  iconColorClass?: string;
-  defaultOpen?: boolean;
-  children: React.ReactNode;
-}) => {
-  const [isOpen, setIsOpen] = React.useState(defaultOpen);
-
-  return (
-    <div className="rounded-2xl border border-border bg-card/80 shadow-sm transition-all duration-300 hover:shadow-md overflow-hidden">
-      <button
-        type="button"
-        onClick={() => setIsOpen(!isOpen)}
-        className="w-full flex items-center justify-between p-4 bg-muted/20 hover:bg-muted/40 transition-colors"
-      >
-        <div className="flex items-center gap-3">
-          {icon && (
-            <div className={`flex h-8 w-8 items-center justify-center rounded-lg ${iconColorClass || "bg-primary/10 text-primary"} shadow-sm ring-1 ring-inset ring-black/5`}>
-              {icon}
-            </div>
-          )}
-          <span className="text-sm font-bold text-foreground tracking-tight">{title}</span>
-        </div>
-        <div className={`transform transition-transform duration-200 text-muted-foreground ${isOpen ? "rotate-180" : ""}`}>
-          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6" /></svg>
-        </div>
-      </button>
-
-      {isOpen && (
-        <div className="p-5 animate-in slide-in-from-top-1 duration-200 border-t border-border/50 bg-background/50 space-y-5">
-          {children}
-        </div>
-      )}
-    </div>
-  );
-};
-
-/* ---------- Main Component ---------- */
 export default function HomePage() {
   /* Family State */
   const [familyMembers, setFamilyMembers] = React.useState<MemberProfile[]>([]);
@@ -1242,6 +97,12 @@ export default function HomePage() {
   const [projectedModalTab, setProjectedModalTab] = React.useState<"details" | "formula">("details");
 
   const [showMonteCarloDetails, setShowMonteCarloDetails] = React.useState(false);
+  const [openTables, setOpenTables] = React.useState<Record<string | number, boolean>>({});
+  const [isInsuranceListOpen, setIsInsuranceListOpen] = React.useState(true);
+
+  const toggleTable = (id: string | number) => {
+    setOpenTables(prev => ({ ...prev, [id]: !prev[id] }));
+  };
 
   const [planSaved, setPlanSaved] = React.useState(false);
   const [saveMessage, setSaveMessage] = React.useState<string | null>(null);
@@ -1842,7 +703,7 @@ export default function HomePage() {
             label: "P5",
             data: p5Series,
             borderColor: "transparent",
-            backgroundColor: "rgba(0, 181, 163, 0.1)", // Teal tint
+            backgroundColor: "rgba(204, 251, 241, 0.4)", // Teal-100/50 mostly transparent
             pointRadius: 0,
             fill: "+1", // fill to the next dataset (P95)
             tension: 0.4, // Smooth curve
@@ -1854,7 +715,7 @@ export default function HomePage() {
             label: "P95",
             data: p95Series,
             borderColor: "transparent",
-            backgroundColor: "rgba(0, 181, 163, 0.1)", // Teal tint
+            backgroundColor: "rgba(204, 251, 241, 0.4)", // Teal-100/50
             pointRadius: 0,
             fill: false,
             tension: 0.4, // Smooth curve
@@ -1865,8 +726,9 @@ export default function HomePage() {
           {
             label: "เงินออมคาดว่าจะมี",
             data: actual,
-            borderColor: "#00B5A3", // Teal
-            backgroundColor: "rgba(0, 181, 163, 0.1)",
+            borderColor: "#0F9D58", // Google Green / Emerald
+            backgroundColor: "rgba(16, 185, 129, 0.1)",
+            borderWidth: 3,
             tension: 0.3,
             fill: false, // Don't fill under the line, use P5-P95 for area
             pointRadius: 0,
@@ -1876,10 +738,10 @@ export default function HomePage() {
           },
           // Target (dashed) - Financial Freedom
           {
-            label: "อิสรภาพทางการเงิน",
+            label: "เป้าหมาย",
             data: required,
-            borderColor: "#2970FF", // Blue
-            borderDash: [6, 6],
+            borderColor: "#3b82f6", // Blue-500
+            borderDash: [8, 8],
             backgroundColor: "transparent",
             pointRadius: 0,
             borderWidth: 2,
@@ -2120,6 +982,7 @@ export default function HomePage() {
 
   /* ---------- Multiple Insurance Plans Helpers ---------- */
   const addInsurancePlan = () => {
+    setIsInsuranceListOpen(true);
     const newId = String(Date.now());
     setForm(prev => ({
       ...prev,
@@ -2279,865 +1142,553 @@ export default function HomePage() {
 
   const heroImageSrc = gender === "female" ? "/images/retirement/pic2.png" : "/images/retirement/pic1.png";
 
+  if (!user) {
+    return <LoginScreen onLogin={(name) => {
+      setUser({ name });
+      if (typeof window !== "undefined") window.localStorage.setItem("mock-user", JSON.stringify({ name }));
+    }} />;
+  }
+
   return (
-    <div className="min-h-screen bg-background font-sans text-foreground selection:bg-primary/20 selection:text-primary">
-      <header className="sticky top-0 z-50 border-b border-white/10 bg-white/70 backdrop-blur-xl print:hidden transition-all duration-200 supports-[backdrop-filter]:bg-white/60 shadow-sm">
-        <div className="mx-auto flex max-w-[1800px] items-center justify-between px-4 py-4 lg:px-6">
-          <div className="flex items-center gap-3 transition-transform hover:scale-[1.02] active:scale-[0.98] cursor-pointer">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-lg shadow-blue-600/20 ring-1 ring-white/20">
-              <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2v20" /><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" /></svg>
+    <div className="min-h-screen font-sans text-slate-900 selection:bg-blue-100 selection:text-slate-900 overflow-x-hidden">
+      <header className={`fixed top-0 left-0 right-0 z-50 transition-all duration-500 ${showResult || window.scrollY > 0 ? "bg-white/90 backdrop-blur-md shadow-sm border-b border-slate-200/50" : "bg-transparent"}`}>
+        <div className="max-w-[1920px] mx-auto px-6 h-20 flex items-center justify-between">
+          <div className="flex items-center gap-4">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 bg-slate-900 rounded-xl flex items-center justify-center text-white shadow-lg shadow-slate-900/20">
+                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2v20" /><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" /></svg>
+              </div>
+              <div className="hidden md:block">
+                <h1 className="text-lg font-bold text-slate-900 tracking-tight leading-none">Financial Planner</h1>
+                <p className="text-[10px] text-slate-500 font-medium pt-1">Personal Retirement Strategy</p>
+              </div>
             </div>
-            <div className="flex flex-col justify-center">
-              <span className="text-base font-bold tracking-tight text-slate-900 leading-none">Retirement<span className="text-transparent bg-clip-text bg-gradient-to-r from-blue-600 to-indigo-600">Planner</span></span>
-              <span className="text-[10px] font-medium text-slate-400 leading-tight mt-0.5">Financial Freedom OS</span>
-            </div>
+            {familyMembers.length > 0 && (
+              <div className="hidden md:flex items-center ml-6 px-3 py-1.5 bg-slate-100/50 rounded-full border border-slate-200/60">
+                <button onClick={() => setShowFamilyPanel(!showFamilyPanel)} className="flex items-center gap-2 text-xs font-bold text-slate-600 hover:text-blue-600 transition-colors">
+                  <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                  <span>สมาชิกครอบครัว ({familyMembers.length})</span>
+                  <ChevronDown className={`w-3 h-3 transition-transform ${showFamilyPanel ? "rotate-180" : ""}`} />
+                </button>
+              </div>
+            )}
           </div>
-          <div className="hidden items-center gap-3 text-xs lg:flex">
-
-
-            {/* Add Family Member Button */}
-            {user && user.name !== "Guest" && familyMembers.length < 10 && (
-              <Button variant="outline" className="h-9 rounded-full px-4 text-xs font-semibold text-slate-600 border-dashed border-slate-300 hover:border-blue-300 hover:text-blue-600 hover:bg-blue-50 transition-all mr-2" onClick={handleAddMember}>
-                + เพิ่มสมาชิก
+          <div className="flex items-center gap-4">
+            {showResult && (
+              <Button variant="outline" onClick={() => setShowResult(false)} className="hidden md:flex rounded-full border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition-all gap-2">
+                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z" /></svg>
+                แก้ไขแผน
               </Button>
             )}
-
-            <div className="flex items-center gap-3 pl-1 group cursor-pointer p-1 rounded-full hover:bg-slate-50 transition-colors pr-3 border border-transparent hover:border-slate-100">
-              <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-blue-100 to-indigo-50 border border-white shadow-sm flex items-center justify-center text-blue-700 font-bold overflow-hidden">
-                {user.name.charAt(0).toUpperCase()}
+            <div className="pl-4 border-l border-slate-200 flex items-center gap-3">
+              <div className="text-right hidden sm:block">
+                <div className="text-xs font-bold text-slate-700">{user.name}</div>
+                <button onClick={handleLogout} className="text-[10px] text-slate-400 hover:text-red-500 transition-colors">ออกจากระบบ</button>
               </div>
-              <div className="flex flex-col items-start leading-none gap-0.5">
-                <span className="text-xs font-bold text-slate-700 group-hover:text-blue-700 transition-colors">{user.name}</span>
-                <span className="text-[9px] text-slate-400">Free Account</span>
-              </div>
-              <Button variant="ghost" className="h-6 w-6 rounded-full p-0 text-slate-400 hover:bg-red-50 hover:text-red-600 ml-1 opacity-0 group-hover:opacity-100 transition-opacity" onClick={handleLogout} title="Log out">
-                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><polyline points="16 17 21 12 16 7" /><line x1="21" x2="9" y1="12" y2="12" /></svg>
-              </Button>
+              <div className="w-9 h-9 rounded-full bg-slate-100 flex items-center justify-center text-slate-500 border border-white shadow-sm ring-1 ring-slate-100">{user.name.charAt(0)}</div>
             </div>
           </div>
         </div>
-      </header>
-
-      {/* FAMILY PANEL (Display only if logged in AND has more than 1 member) */}
-      {user && familyMembers.length > 1 && (
-        <div className="bg-slate-50/80 backdrop-blur-md border-b border-white/20 px-4 py-2 lg:px-6 transition-all duration-200 supports-[backdrop-filter]:bg-slate-50/60 sticky top-[72px] z-40">
-          <div className="mx-auto max-w-[1800px] flex flex-col md:flex-row items-center justify-between gap-4">
-            <div className="flex items-center gap-2 overflow-x-auto pb-2 md:pb-0 w-full md:w-auto scrollbar-hide">
-              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider whitespace-nowrap mr-2">Family Members</span>
-              {familyMembers.map(m => (
-                <div
-                  key={m.id}
-                  onClick={() => handleSwitchMember(m.id)}
-                  className={`
-                        relative flex items-center gap-2 px-4 py-1.5 rounded-full cursor-pointer border transition-all duration-300 group
-                        ${m.id === currentMemberId ? "bg-white border-blue-200 shadow-sm ring-2 ring-blue-100 text-blue-700" : "bg-white/50 border-transparent hover:bg-white hover:border-slate-200 text-slate-500"}
-                      `}
-                >
-                  <div className={`w-2 h-2 rounded-full transition-all ${m.id === currentMemberId ? "bg-blue-500 scale-110" : "bg-slate-300 group-hover:bg-slate-400"}`} />
-                  <span className={`text-xs font-bold`}>
-                    {m.name}
-                  </span>
-                  {familyMembers.length > 1 && (
-                    <button
-                      onClick={(e) => handleRemoveMember(m.id, e)}
-                      className="ml-1 text-slate-300 hover:text-red-500 hover:bg-red-50 rounded-full p-0.5 transition-colors opacity-0 group-hover:opacity-100"
-                    >
-                      <CloseIcon className="w-3 h-3" />
-                    </button>
-                  )}
-                </div>
-              ))}
-              <button
-                onClick={handleAddMember}
-                className="flex items-center gap-1 px-3 py-1.5 rounded-full border border-dashed border-slate-300 text-xs text-slate-400 hover:bg-white hover:text-blue-600 hover:border-blue-300 transition-all whitespace-nowrap ml-1"
-              >
-                <span>+</span>
-              </button>
-            </div>
-
-            {/* Family Summary (Mini) */}
-            <div className="flex items-center gap-5 text-xs bg-white/60 backdrop-blur-sm px-5 py-2 rounded-full border border-white/40 shadow-sm ml-auto hover:bg-white/80 transition-all ring-1 ring-black/5">
-              <div className="flex flex-col items-end hidden lg:flex">
-                <span className="text-[9px] text-slate-400 font-bold uppercase tracking-wide">เป้าหมายรวม</span>
-                <span className="font-bold text-slate-800 text-sm">
-                  {formatNumber(getFamilySummary().totalTarget)}
-                </span>
+        {showFamilyPanel && (
+          <div className="absolute top-full left-0 w-full bg-white/95 backdrop-blur-xl border-b border-slate-200 shadow-xl animate-in fade-in slide-in-from-top-2 z-40">
+            <div className="max-w-[1920px] mx-auto p-6">
+              <div className="flex items-center justify-between mb-4"><h3 className="font-bold text-slate-800">จัดการสมาชิกครอบครัว</h3><Button variant="ghost" size="sm" onClick={() => setShowFamilyPanel(false)}><CloseIcon className="w-4 h-4" /></Button></div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+                {familyMembers.map((m) => (
+                  <div key={m.id} onClick={() => { handleSwitchMember(m.id); setShowFamilyPanel(false); }} className={`cursor-pointer rounded-2xl p-4 border transition-all hover:scale-[1.02] active:scale-[0.98] ${m.id === currentMemberId ? "bg-blue-50 border-blue-200 ring-2 ring-blue-500/20" : "bg-white border-slate-200 hover:border-blue-300 hover:shadow-md"}`}>
+                    <div className="flex items-center gap-3"><div className={`w-10 h-10 rounded-full flex items-center justify-center font-bold text-white shadow-sm ${m.id === currentMemberId ? "bg-blue-600" : "bg-slate-300"}`}>{m.name.charAt(0)}</div><div><div className={`font-bold ${m.id === currentMemberId ? "text-blue-700" : "text-slate-700"}`}>{m.name}</div><div className="text-xs text-slate-400">{m.relation === "self" ? "เจ้าของบัญชี" : m.relation}</div></div></div>
+                    {familyMembers.length > 1 && m.id !== "primary" && (<button onClick={(e) => { handleRemoveMember(m.id, e); }} className="mt-3 w-full py-1 text-[10px] text-red-500 hover:bg-red-50 rounded-lg transition-colors">ลบสมาชิก</button>)}
+                  </div>
+                ))}
+                <div onClick={handleAddMember} className="cursor-pointer rounded-2xl p-4 border border-dashed border-slate-300 bg-slate-50/50 hover:bg-blue-50 hover:border-blue-300 transition-all flex flex-col items-center justify-center text-slate-400 hover:text-blue-600 gap-2 min-h-[100px]"><div className="w-8 h-8 rounded-full bg-white border border-current flex items-center justify-center shadow-sm">+</div><span className="text-xs font-bold">เพิ่มสมาชิก</span></div>
               </div>
-              <div className="h-6 w-px bg-slate-200 hidden lg:block"></div>
-              <div className="flex flex-col items-end">
-                <span className="text-[9px] text-slate-400 font-bold uppercase tracking-wide">ขาดอีก (รวม)</span>
-                <span className={`${getFamilySummary().totalGap < 0 ? "text-rose-500" : "text-emerald-500"} font-bold text-sm`}>
-                  {formatNumber(Math.abs(getFamilySummary().totalGap))}
-                </span>
-              </div>
-              <div className="h-6 w-px bg-slate-200 hidden lg:block"></div>
-              <Button variant="ghost" className="h-7 text-[10px] px-3 rounded-full text-blue-600 hover:bg-blue-50 bg-blue-50/50 font-bold tracking-wide" onClick={() => setShowFamilySummaryModal(true)}>
-                VIEW ALL
-              </Button>
             </div>
-          </div>
-        </div>
-      )}
-
-
-      <div className={`flex h-[calc(100vh-60px)] overflow-hidden ${!showResult ? "items-center justify-center bg-slate-50 relative" : ""}`}>
-
-        {/* Decorative background when centered */}
-        {!showResult && (
-          <div className="absolute inset-0 overflow-hidden pointer-events-none">
-            <div className="absolute top-0 right-0 w-[500px] h-[500px] bg-blue-500/5 rounded-full blur-[100px] -mr-40 -mt-40"></div>
-            <div className="absolute bottom-0 left-0 w-[500px] h-[500px] bg-emerald-500/5 rounded-full blur-[100px] -ml-40 -mb-40"></div>
           </div>
         )}
+      </header>
 
-        {/* LEFT PANEL: INPUTS */}
-        <aside className={`${!showResult ? "w-full max-w-lg shadow-2xl rounded-2xl border border-white/50 bg-white/80 my-auto h-auto max-h-[85vh] relative z-10 backdrop-blur-xl flex flex-col transition-all duration-700 ease-in-out" : "w-full lg:w-[400px] xl:w-[450px] shrink-0 flex flex-col border-r border-border bg-card/50 print:hidden z-20 backdrop-blur-sm transition-all duration-700 ease-in-out"}`}>
-          {/* Wizard Header */}
-          <div className="p-6 border-b border-border bg-white/50 backdrop-blur-sm shrink-0">
-            <h2 className="text-2xl font-bold text-slate-800 tracking-tight">
-              {inputStep === 1 && "ข้อมูลส่วนตัว"}
-              {inputStep === 2 && "การเงินปัจจุบัน"}
-              {inputStep === 3 && "เป้าหมายเกษียณ"}
-            </h2>
-            <p className="text-sm text-slate-500 mt-1">
-              {inputStep === 1 && "Start by telling us a bit about yourself."}
-              {inputStep === 2 && "Let's look at your current financial health."}
-              {inputStep === 3 && "Define your retirement lifestyle goals."}
-            </p>
-          </div>
+      {/* FAMILY PANEL REMOVED (Integrated into Header) */}
 
-          <div className="flex-1 overflow-y-auto p-6 space-y-8 pb-24 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:'none'] [scrollbar-width:'none']">
-            {/* ... (Input Cards) ... */}
-            {/* ... Card อายุ ... */}
-            {/* 1. PROFILE SECTION */}
-            {inputStep === 1 && (
-              <div className="space-y-4 animate-in fade-in slide-in-from-right-8 duration-500">
-                <CollapsibleSection
-                  title="ข้อมูลส่วนตัว"
-                  defaultOpen={true}
-                  icon={<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></svg>}
-                  iconColorClass="bg-blue-50 text-blue-600"
-                >
-                  <div className="flex items-center justify-between p-1">
-                    <Label className="text-[11px] font-bold text-muted-foreground uppercase tracking-wide">เพศ</Label>
-                    <div className="flex bg-secondary rounded-lg p-1 ring-1 ring-border/50">
-                      <button type="button" onClick={() => setGender("male")} className={`px-4 py-1.5 rounded-md text-[11px] font-bold transition-all ${gender === "male" ? "bg-background text-blue-600 shadow-sm ring-1 ring-black/5" : "text-muted-foreground hover:text-foreground"}`}>ชาย</button>
-                      <button type="button" onClick={() => setGender("female")} className={`px-4 py-1.5 rounded-md text-[11px] font-bold transition-all ${gender === "female" ? "bg-background text-pink-500 shadow-sm ring-1 ring-black/5" : "text-muted-foreground hover:text-foreground"}`}>หญิง</button>
-                    </div>
-                  </div>
-                  <div className="space-y-4">
-                    {currentMemberId !== "primary" && (
-                      <div className="space-y-1.5">
-                        <Label className="text-[11px] font-bold text-slate-500 uppercase tracking-wide">ความสัมพันธ์</Label>
-                        <select
-                          className="h-9 w-full rounded-lg border-transparent bg-slate-100 px-3 py-1 text-xs font-medium text-slate-700 focus:bg-white focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 transition-all"
-                          value={relation}
-                          onChange={(e) => setRelation(e.target.value as any)}
-                        >
-                          <option value="spouse">คู่สมรส (Spouse)</option>
-                          <option value="child">ลูก (Child)</option>
-                          <option value="father">พ่อ (Father)</option>
-                          <option value="mother">แม่ (Mother)</option>
-                          <option value="relative">ญาติ (Relative)</option>
-                        </select>
-                      </div>
-                    )}
-                    <div className="space-y-1.5">
-                      <Label className="text-[11px] font-bold text-slate-500 uppercase tracking-wide">อายุปัจจุบัน (ปี)</Label>
-                      <div className="flex items-center gap-2">
-                        <Input className="h-9 bg-slate-50/50 border-input/50 focus:bg-white focus:ring-2 focus:ring-blue-500/20 text-xs font-medium text-slate-700 rounded-lg transition-all" type="text" value={form.currentAge} onChange={handleChange("currentAge")} onFocus={handleNumericFocus("currentAge")} onBlur={handleNumericBlur("currentAge")} />
-                        <div className="flex gap-1"><SmallStepButton onClick={changeBy("currentAge", -1)}>-</SmallStepButton><SmallStepButton onClick={changeBy("currentAge", 1)}>+</SmallStepButton></div>
-                      </div>
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label className="text-[11px] font-bold text-slate-500 uppercase tracking-wide">อายุที่ต้องการเกษียณ (ปี)</Label>
-                      <div className="flex items-center gap-2">
-                        <Input className="h-9 bg-slate-50/50 border-input/50 focus:bg-white focus:ring-2 focus:ring-blue-500/20 text-xs font-medium text-slate-700 rounded-lg transition-all" type="text" value={form.retireAge} onChange={handleChange("retireAge")} onFocus={handleNumericFocus("retireAge")} onBlur={handleNumericBlur("retireAge")} />
-                        <div className="flex gap-1"><SmallStepButton onClick={changeBy("retireAge", -1)}>-</SmallStepButton><SmallStepButton onClick={changeBy("retireAge", 1)}>+</SmallStepButton></div>
-                      </div>
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label className="text-[11px] font-bold text-slate-500 uppercase tracking-wide">จะอยู่ถึงอายุ (ปี)</Label>
-                      <div className="flex items-center gap-2">
-                        <Input className="h-9 bg-slate-50/50 border-input/50 focus:bg-white focus:ring-2 focus:ring-blue-500/20 text-xs font-medium text-slate-700 rounded-lg transition-all" type="text" value={form.lifeExpectancy} onChange={handleChange("lifeExpectancy")} onFocus={handleNumericFocus("lifeExpectancy")} onBlur={handleNumericBlur("lifeExpectancy")} />
-                        <div className="flex gap-1"><SmallStepButton onClick={changeBy("lifeExpectancy", -1)}>-</SmallStepButton><SmallStepButton onClick={changeBy("lifeExpectancy", 1)}>+</SmallStepButton></div>
-                      </div>
-                    </div>
-                  </div>
-                </CollapsibleSection>
+
+      <div className="pt-24 min-h-[calc(100vh-80px)] w-full max-w-[1920px] mx-auto px-4 lg:px-6 relative flex flex-col">
+
+        {/* WIZARD INPUTS */}
+        <div className={`flex-1 transition-all duration-700 ease-in-out ${!showResult ? "opacity-100 translate-y-0" : "opacity-0 translate-y-20 hidden pointer-events-none absolute inset-0"}`}>
+          <div className="max-w-4xl mx-auto py-8">
+            <div className="text-center mb-10">
+              <h2 className="text-3xl lg:text-4xl font-black text-slate-900 mb-4 tracking-tight">
+                {inputStep === 1 && "เริ่มต้นรู้จักคุณ"} {inputStep === 2 && "สุขภาพการเงินปัจจุบัน"} {inputStep === 3 && "เป้าหมายในอนาคต"}
+              </h2>
+              <p className="text-lg text-slate-500 max-w-lg mx-auto leading-relaxed">
+                {inputStep === 1 && "ข้อมูลพื้นฐานเพื่อเริ่มต้นการวิเคราะห์ที่แม่นยำ"} {inputStep === 2 && "ระบุเงินออม ทรัพย์สิน และการลงทุนที่มีอยู่ปัจจุบัน"} {inputStep === 3 && "วาดภาพชีวิตหลังเกษียณที่คุณต้องการ"}
+              </p>
+            </div>
+            <div className="mb-12 flex justify-center">
+              <div className="bg-white/50 backdrop-blur-sm p-2 rounded-full border border-white/60 flex items-center gap-2 shadow-sm">
+                {[1, 2, 3].map((step) => (
+                  <button
+                    key={step}
+                    onClick={() => setInputStep(step)}
+                    className={`relative w-10 h-10 rounded-full flex items-center justify-center text-sm font-bold transition-all duration-500 ${inputStep === step ? "bg-slate-900 text-white shadow-md scale-105" : inputStep > step ? "bg-slate-200 text-slate-600" : "text-slate-400 hover:bg-slate-100"}`}
+                  >
+                    {step}
+                    {inputStep === step && <span className="absolute -bottom-2 left-1/2 -translate-x-1/2 w-1 h-1 bg-slate-900 rounded-full"></span>}
+                  </button>
+                ))}
               </div>
-            )}
-            {/* ... Card ปัจจุบัน ... */}
-            {/* 2. FINANCIALS SECTION */}
-            {inputStep === 2 && (
-              <div className="space-y-4 animate-in fade-in slide-in-from-right-8 duration-500">
-                <CollapsibleSection
-                  title="การเงินปัจจุบัน"
-                  defaultOpen={true}
-                  icon={<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8" /><path d="M12 18V6" /></svg>}
-                  iconColorClass="bg-emerald-50 text-emerald-600"
-                >
-                  <div className="space-y-1">
-                    <Label className="text-[11px] text-slate-600">เงินออมปัจจุบัน (บาท)</Label>
-                    <div className="flex items-center gap-2">
-                      <Input className="h-9 bg-secondary/50 border-transparent focus:bg-background focus:ring-2 focus:ring-primary/20 text-xs font-medium text-foreground rounded-lg transition-all" type="text" value={form.currentSavings} onChange={handleChange("currentSavings")} onFocus={handleNumericFocus("currentSavings")} onBlur={handleNumericBlur("currentSavings")} />
-                      <div className="flex gap-1"><SmallStepButton onClick={changeBy("currentSavings", -1000)}>-</SmallStepButton><SmallStepButton onClick={changeBy("currentSavings", 1000)}>+</SmallStepButton></div>
+            </div>
+            <div className="glass-card overflow-hidden relative">
+              <div className="p-8 lg:p-12">
+                {inputStep === 1 && (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-8 animate-in fade-in slide-in-from-right-4 duration-500">
+                    <div className="space-y-6">
+                      <div className="space-y-2"><Label className="text-sm font-bold text-slate-700">ชื่อแผนของคุณ</Label><Input className="premium-input" placeholder="เช่น แผนเกษียณของฉัน" value={form.planName} onChange={handleChange("planName")} /></div>
+                      <div className="space-y-2"><Label className="text-sm font-bold text-slate-700">อายุปัจจุบัน</Label><div className="flex items-center gap-3"><Input className="premium-input font-bold" type="text" value={form.currentAge} onChange={handleChange("currentAge")} onFocus={handleNumericFocus("currentAge")} onBlur={handleNumericBlur("currentAge")} /><div className="flex gap-2"><RoundStepButton onClick={changeBy("currentAge", -1)}>-</RoundStepButton><RoundStepButton onClick={changeBy("currentAge", 1)}>+</RoundStepButton></div></div></div>
+                      <div className="space-y-2"><Label className="text-sm font-bold text-slate-700">เพศสภาพ</Label><div className="grid grid-cols-2 gap-3 p-1 bg-slate-50 rounded-2xl border border-slate-200"><button onClick={() => setGender("male")} className={`py-2 rounded-xl text-sm font-bold transition-all ${gender === "male" ? "bg-white text-blue-600 shadow-sm" : "text-slate-400 hover:text-slate-600"}`}>ชาย</button><button onClick={() => setGender("female")} className={`py-2 rounded-xl text-sm font-bold transition-all ${gender === "female" ? "bg-white text-pink-500 shadow-sm" : "text-slate-400 hover:text-slate-600"}`}>หญิง</button></div></div>
+                    </div>
+                    <div className="space-y-6">
+                      <div className="space-y-2"><Label className="text-sm font-bold text-slate-700">เกษียณอายุเมื่อ</Label><div className="flex items-center gap-3"><Input className="premium-input font-bold" type="text" value={form.retireAge} onChange={handleChange("retireAge")} onFocus={handleNumericFocus("retireAge")} onBlur={handleNumericBlur("retireAge")} /><div className="flex gap-2"><RoundStepButton onClick={changeBy("retireAge", -1)}>-</RoundStepButton><RoundStepButton onClick={changeBy("retireAge", 1)}>+</RoundStepButton></div></div></div>
+                      <div className="space-y-2"><Label className="text-sm font-bold text-slate-700">อายุขัยคาดการณ์</Label><div className="flex items-center gap-3"><Input className="premium-input font-bold" type="text" value={form.lifeExpectancy} onChange={handleChange("lifeExpectancy")} onFocus={handleNumericFocus("lifeExpectancy")} onBlur={handleNumericBlur("lifeExpectancy")} /><div className="flex gap-2"><RoundStepButton onClick={changeBy("lifeExpectancy", -1)}>-</RoundStepButton><RoundStepButton onClick={changeBy("lifeExpectancy", 1)}>+</RoundStepButton></div></div><p className="text-xs text-slate-400">ควรเผื่ออายุขัยให้อย่างน้อย 85-90 ปี</p></div>
                     </div>
                   </div>
-                  <div className="space-y-1">
-                    <Label className="text-[11px] text-slate-600">การออมต่อเดือน (บาท)</Label>
-                    <div className="flex items-center gap-2">
-                      <Input className="h-9 bg-secondary/50 border-transparent focus:bg-background focus:ring-2 focus:ring-primary/20 text-xs font-medium text-foreground rounded-lg transition-all" type="text" value={form.monthlySaving} onChange={handleChange("monthlySaving")} onFocus={handleNumericFocus("monthlySaving")} onBlur={handleNumericBlur("monthlySaving")} />
-                      <div className="flex gap-1"><SmallStepButton onClick={changeBy("monthlySaving", -500)}>-</SmallStepButton><SmallStepButton onClick={changeBy("monthlySaving", 500)}>+</SmallStepButton></div>
-                    </div>
-                  </div>
-                  <div className="space-y-1">
-                    <Label className="text-[11px] text-slate-600">รูปแบบการออม</Label>
-                    <div className="flex flex-col gap-1">
-                      <label className="flex items-center gap-2">
-                        <input type="radio" name="savingMode" value="flat" checked={savingMode === "flat"} onChange={() => setSavingMode("flat")} className="h-3 w-3" />
-                        <span>ออมเท่าเดิมทุกปี</span>
-                      </label>
-                      <label className="flex items-center gap-2 text-[11px]">
-                        <input type="radio" name="savingMode" value="step5" checked={savingMode === "step5"} onChange={() => setSavingMode("step5")} className="h-3 w-3" />
-                        <span>ปรับตามอายุทุกปีที่ 5 <span className="rounded-full bg-indigo-50 px-2 py-[1px] text-[10px] text-indigo-600">Premium Plan</span></span>
-                      </label>
-                    </div>
-                  </div>
-
-                  {savingMode === "step5" && (
-                    <div className="space-y-2 rounded-md bg-slate-50 p-3">
-                      <div className="text-[11px] font-medium text-slate-700">ออมเพิ่มเติมตามอายุ</div>
-                      {[{ label: "อายุ 35", key: "savingAt35" as const }, { label: "อายุ 40", key: "savingAt40" as const }, { label: "อายุ 45", key: "savingAt45" as const }, { label: "อายุ 50", key: "savingAt50" as const }, { label: "อายุ 55", key: "savingAt55" as const },].map((row) => (
-                        <div key={row.key} className="space-y-1">
-                          <Label className="text-[11px] text-slate-600">{row.label}</Label>
-                          <div className="flex items-center gap-2">
-                            <Input className="h-9 bg-secondary/50 border-transparent focus:bg-background focus:ring-2 focus:ring-primary/20 text-xs font-medium text-foreground rounded-lg transition-all" type="text" value={form[row.key]} onChange={handleChange(row.key)} onFocus={handleNumericFocus(row.key)} onBlur={handleNumericBlur(row.key)} />
-                            <div className="flex gap-1">
-                              <SmallStepButton onClick={changeBy(row.key, -500)}>-</SmallStepButton>
-                              <SmallStepButton onClick={changeBy(row.key, 500)}>+</SmallStepButton>
-                            </div>
-                          </div>
+                )}
+                {inputStep === 2 && (
+                  <div className="space-y-8 animate-in fade-in slide-in-from-right-4 duration-500">
+                    <div className="p-6 bg-slate-50/50 rounded-3xl border border-slate-100 space-y-6">
+                      <h3 className="text-lg font-bold text-slate-800 flex items-center gap-2"><span className="w-1 h-6 bg-emerald-500 rounded-full"></span> เงินออมและการลงทุน</h3>
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                        <div className="space-y-2"><Label className="text-sm font-semibold text-slate-600">เงินออมที่มี (บาท)</Label><div className="flex items-center gap-2"><Input className="premium-input font-medium" value={form.currentSavings} onChange={handleChange("currentSavings")} onFocus={handleNumericFocus("currentSavings")} onBlur={handleNumericBlur("currentSavings")} /><div className="flex gap-1"><RoundStepButton onClick={changeBy("currentSavings", 10000)}>+</RoundStepButton></div></div></div>
+                        <div className="space-y-2"><Label className="text-sm font-semibold text-slate-600">ออมเพิ่มต่อเดือน</Label><div className="flex items-center gap-2"><Input className="premium-input font-medium" value={form.monthlySaving} onChange={handleChange("monthlySaving")} onFocus={handleNumericFocus("monthlySaving")} onBlur={handleNumericBlur("monthlySaving")} /><div className="flex gap-1"><RoundStepButton onClick={changeBy("monthlySaving", 1000)}>+</RoundStepButton></div></div>
+                          <label className="flex items-center gap-2 text-xs text-slate-500 mt-2 cursor-pointer"><input type="checkbox" checked={savingMode === "step5"} onChange={(e) => setSavingMode(e.target.checked ? "step5" : "flat")} className="rounded text-blue-600" /><span>ปรับเพิ่มตามอายุ (Step Up)</span></label>
                         </div>
-                      ))}
-                    </div>
-                  )}
-
-                  <div className="space-y-1">
-                    <Label className="text-[11px] text-slate-600">ผลตอบแทนคาดหวัง (% ต่อปี)</Label>
-                    <div className="flex items-center gap-2">
-                      <Input className="h-9 bg-secondary/50 border-transparent focus:bg-background focus:ring-2 focus:ring-primary/20 text-xs font-medium text-foreground rounded-lg transition-all" type="text" value={form.expectedReturn} onChange={handleChange("expectedReturn")} onFocus={handleNumericFocus("expectedReturn")} onBlur={handleNumericBlur("expectedReturn")} />
-                      <div className="flex gap-1"><SmallStepButton onClick={changeBy("expectedReturn", -0.1)}>-</SmallStepButton><SmallStepButton onClick={changeBy("expectedReturn", 0.1)}>+</SmallStepButton></div>
-                    </div>
-                    <div className="mt-1 flex flex-col gap-1">
-                      <label className="flex items-center gap-2 text-[11px]">
-                        <input type="radio" name="returnMode" value="avg" checked={returnMode === "avg"} onChange={() => setReturnMode("avg")} className="h-3 w-3" />
-                        <span>เฉลี่ยรวม</span>
-                      </label>
-                      <label className="flex items-center gap-2 text-[11px]">
-                        <input type="radio" name="returnMode" value="custom" checked={returnMode === "custom"} onChange={() => setReturnMode("custom")} className="h-3 w-3" />
-                        <span>จัดสรรเงินลงทุนเอง</span>
-                      </label>
-                    </div>
-                  </div>
-
-                  {returnMode === "custom" && (
-                    <div className="space-y-2 rounded-md bg-slate-50 p-3">
-                      <div className="flex items-center justify-between">
-                        <span className="text-[11px] font-medium text-slate-700">การจัดสรรสินทรัพย์</span>
-                        <span className="rounded-full bg-indigo-50 px-2 py-[1px] text-[10px] text-indigo-600">Premium Plan</span>
                       </div>
-                      {allocations.map((a) => (
-                        <div key={a.id} className="space-y-1 rounded-md border border-slate-200 bg-white p-2">
-                          <div className="flex items-center justify-between">
-                            <Input className="h-8 flex-1 text-xs" value={a.name} onChange={updateAllocation(a.id, "name")} />
-                            <button type="button" onClick={() => removeAllocation(a.id)} className="ml-2 h-6 w-6 rounded-full bg-rose-100 text-xs font-bold text-rose-600">×</button>
-                          </div>
-                          <div className="mt-1 grid grid-cols-3 gap-2 text-[11px]">
-                            <div>
-                              <Label className="text-[11px]">สัดส่วน (%)</Label>
-                              <Input className="mt-1 h-7 text-xs" type="text" value={a.weight} onChange={updateAllocation(a.id, "weight")} />
-                            </div>
-                            <div>
-                              <Label className="text-[11px]">ผลตอบแทนคาดหวัง (%)</Label>
-                              <Input className="mt-1 h-7 text-xs" type="text" value={a.expectedReturn} onChange={updateAllocation(a.id, "expectedReturn")} />
-                            </div>
-                            <div>
-                              <Label className="text-[11px]">ผันผวน (%)</Label>
-                              <Input className="mt-1 h-7 text-xs" type="text" value={a.volatility} onChange={updateAllocation(a.id, "volatility")} />
-                            </div>
-                          </div>
+                    </div>
+                    <div className="p-6 bg-slate-50/50 rounded-3xl border border-slate-100 space-y-6">
+                      <div className="flex items-center justify-between"><h3 className="text-lg font-bold text-slate-800 flex items-center gap-2"><span className="w-1 h-6 bg-indigo-500 rounded-full"></span> ผลตอบแทน</h3><div className="flex bg-slate-200 p-0.5 rounded-lg"><button onClick={() => setReturnMode("avg")} className={`px-3 py-1 text-xs font-bold rounded-md ${returnMode === "avg" ? "bg-white shadow-sm" : ""}`}>เฉลี่ยรวม</button><button onClick={() => setReturnMode("custom")} className={`px-3 py-1 text-xs font-bold rounded-md ${returnMode === "custom" ? "bg-white text-indigo-600 shadow-sm" : ""}`}>จัดพอร์ตเอง</button></div></div>
+                      {returnMode === "avg" ? (
+                        <div className="flex items-center gap-4"><div className="flex-1 space-y-2"><Label className="text-sm font-semibold text-slate-600">ผลตอบแทน (%/ปี)</Label><Input className="h-11 bg-white border-slate-200" value={form.expectedReturn} onChange={handleChange("expectedReturn")} /></div><div className="flex-1 space-y-2"><Label className="text-sm font-semibold text-slate-600">เงินเฟ้อ (%/ปี)</Label><Input className="h-11 bg-white border-slate-200" value={form.inflation} onChange={handleChange("inflation")} /></div></div>
+                      ) : (<div className="space-y-3">{allocations.map((a) => (<div key={a.id} className="flex items-center gap-3 bg-white p-3 rounded-xl border border-slate-200"><div className="w-8 h-8 rounded-lg bg-indigo-50 flex items-center justify-center text-indigo-600 font-bold text-xs">{a.id}</div><Input className="h-7 text-xs border-0 bg-transparent font-bold" value={a.name} onChange={updateAllocation(a.id, "name")} /><Input className="h-7 text-xs w-20" value={a.weight} onChange={updateAllocation(a.id, "weight")} /></div>))}</div>)}
+                    </div>
+                    <div className="p-6 bg-slate-50/50 rounded-3xl border border-slate-100 space-y-6">
+                      <div className="flex items-center justify-between mb-2">
+                        <div className="flex items-center gap-2">
+                          <h3 className="text-lg font-bold text-slate-800">จัดการแผน</h3>
                         </div>
-                      ))}
-                      <Button type="button" variant="outline" className="mt-1 h-7 w-full text-[11px]" onClick={addAllocation}>+ เพิ่มสินทรัพย์</Button>
-                    </div>
-                  )}
+                        <div className="flex items-center gap-2">
+                          <button
+                            onClick={() => setIsInsuranceListOpen(!isInsuranceListOpen)}
+                            className="text-sm text-slate-500 hover:text-slate-800 underline decoration-slate-300 underline-offset-4"
+                          >
+                            {isInsuranceListOpen ? "ย่อ" : "ขยาย"}
+                          </button>
+                          <Button
+                            className="bg-blue-100/50 hover:bg-blue-100 text-blue-600 font-bold text-sm border-none shadow-none rounded-lg px-4 h-9 gap-2"
+                            onClick={addInsurancePlan}
+                          >
+                            + เพิ่มประกัน
+                          </Button>
+                        </div>
+                      </div>
 
-                  <div className="space-y-1">
-                    <Label className="text-[11px] text-slate-600">อัตราเงินเฟ้อ (% ต่อปี)</Label>
-                    <div className="flex items-center gap-2">
-                      <Input className="h-9 bg-secondary/50 border-transparent focus:bg-background focus:ring-2 focus:ring-primary/20 text-xs font-medium text-foreground rounded-lg transition-all" type="text" value={form.inflation} onChange={handleChange("inflation")} onFocus={handleNumericFocus("inflation")} onBlur={handleNumericBlur("inflation")} />
-                      <div className="flex gap-1"><SmallStepButton onClick={changeBy("inflation", -1)}>-</SmallStepButton><SmallStepButton onClick={changeBy("inflation", 1)}>+</SmallStepButton></div>
-                    </div>
-                  </div>
+                      <div className={isInsuranceListOpen ? "space-y-4" : "hidden"}>
+                        {form.insurancePlans.map((plan, index) => (
+                          <div key={plan.id} className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm relative group animate-in fade-in slide-in-from-bottom-2 duration-300">
 
-                  {/* --------- ส่วนประกันชีวิต (Multiple Plans) --------- */}
-                  <div className="mt-2 space-y-2 border-t border-slate-200 pt-3">
-                    <div className="flex items-center justify-between">
-                      <Label className="text-[11px] font-semibold text-slate-700">ประกันชีวิต</Label>
-                      <Button variant="outline" size="sm" onClick={addInsurancePlan} className="h-6 text-[10px] px-2">
-                        + เพิ่มแผน
-                      </Button>
-                    </div>
-
-                    <div className="space-y-3">
-                      {form.insurancePlans.map((plan, index) => (
-                        <div key={plan.id} className={`rounded-xl border p-3 space-y-3 relative transition-all duration-200 ${plan.active ? "bg-gradient-to-b from-card to-primary/5 border-primary/20 shadow-sm ring-1 ring-primary/10" : "bg-secondary/50 border-border opacity-75 grayscale-[0.5]"}`}>
-                          {/* Header */}
-                          <div className="flex items-center justify-between">
-                            <div className="flex items-center gap-2">
-                              <button
-                                type="button"
-                                onClick={() => updateInsurancePlan(index, "expanded", !plan.expanded)}
-                                className="text-slate-400 hover:text-slate-600 transition-colors"
-                              >
-                                {plan.expanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-                              </button>
-                              <input
-                                type="text"
-                                value={plan.planName}
-                                onChange={(e) => updateInsurancePlan(index, "planName", e.target.value)}
-                                className="border-none bg-transparent p-0 text-sm font-bold text-slate-800 focus:ring-0 w-32"
-                              />
-                            </div>
-                            <div className="flex items-center gap-3">
-                              <div className="flex items-center gap-1">
-                                <input
-                                  type="checkbox"
-                                  className="h-3 w-3 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-                                  checked={plan.active}
-                                  onChange={(e) => updateInsurancePlan(index, "active", e.target.checked)}
+                            {/* Card Body (Always visible based on mock) */}
+                            <div className="space-y-4">
+                              {/* Row 1: Plan Name */}
+                              <div className="space-y-2">
+                                <Label className="text-xs font-bold text-slate-500">ชื่อแผน</Label>
+                                <Input
+                                  className="premium-input bg-white h-11 text-base font-semibold text-slate-800"
+                                  placeholder="ชื่อกรมธรรม์"
+                                  value={plan.planName}
+                                  onChange={(e) => updateInsurancePlan(index, "planName", e.target.value)}
                                 />
-                                <span className="text-[10px] text-slate-500">ใช้งาน</span>
                               </div>
 
+                              {/* Row 2: Type */}
+                              {plan.expanded && (
+                                <>
+                                  <div className="space-y-2">
+                                    <Label className="text-xs font-bold text-slate-500">ประเภท</Label>
+                                    <div className="relative">
+                                      <select
+                                        className="w-full h-11 rounded-2xl border-slate-200 text-sm font-medium bg-white appearance-none px-4 outline-none focus:ring-2 focus:ring-blue-100 transition-all cursor-pointer"
+                                        value={plan.type}
+                                        onChange={e => updateInsurancePlan(index, "type", e.target.value)}
+                                      >
+                                        <option value="ตลอดชีพ">ตลอดชีพ</option>
+                                        <option value="สะสมทรัพย์">สะสมทรัพย์</option>
+                                        <option value="บำนาญ">บำนาญ (Pension)</option>
+                                        <option value="ชั่วระยะเวลา">ชั่วระยะเวลา (Term)</option>
+                                        <option value="Unit Linked">Unit Linked (Investment)</option>
+                                      </select>
+                                      <ChevronDown className="w-4 h-4 text-slate-400 absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none" />
+                                    </div>
+                                  </div>
+
+                                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                    <div className="space-y-2">
+                                      <Label className="text-xs font-bold text-slate-500">คุ้มครองถึงอายุ</Label>
+                                      <div className="flex items-center gap-3">
+                                        <Input
+                                          className="premium-input bg-white h-11 text-base font-semibold text-slate-800"
+                                          value={plan.coverageAge}
+                                          onChange={e => updateInsurancePlan(index, "coverageAge", e.target.value)}
+                                        />
+                                        <div className="flex gap-2">
+                                          <RoundStepButton onClick={() => updateInsurancePlan(index, "coverageAge", String(Number(plan.coverageAge) - 1))}>-</RoundStepButton>
+                                          <RoundStepButton onClick={() => updateInsurancePlan(index, "coverageAge", String(Number(plan.coverageAge) + 1))}>+</RoundStepButton>
+                                        </div>
+                                      </div>
+                                    </div>
+                                    <div className="space-y-2">
+                                      <Label className="text-xs font-bold text-slate-500">ทุนประกัน</Label>
+                                      <div className="flex items-center gap-3">
+                                        <Input
+                                          className="premium-input bg-white h-11 text-base font-semibold text-slate-800"
+                                          value={plan.sumAssured}
+                                          onChange={e => updateInsurancePlan(index, "sumAssured", e.target.value)}
+                                          onBlur={e => updateInsurancePlan(index, "sumAssured", formatInputDisplay(e.target.value))}
+                                        />
+                                        <div className="flex gap-2">
+                                          <RoundStepButton onClick={() => updateInsurancePlan(index, "sumAssured", String(Math.max(0, Number(String(plan.sumAssured).replace(/,/g, "")) - 100000)))}>-</RoundStepButton>
+                                          <RoundStepButton onClick={() => updateInsurancePlan(index, "sumAssured", String(Number(String(plan.sumAssured).replace(/,/g, "")) + 100000))}>+</RoundStepButton>
+                                        </div>
+                                      </div>
+                                    </div>
+                                  </div>
+
+                                  {plan.type !== "ชั่วระยะเวลา" && (
+                                    <div className="pt-2">
+                                      <div className={`border rounded-2xl transition-all duration-300 ${plan.useSurrender ? "border-slate-200 bg-slate-50/50 p-4" : "border-transparent p-0"}`}>
+
+                                        <label className="flex items-center gap-3 cursor-pointer group/chk select-none w-fit">
+                                          <div className={`w-5 h-5 rounded border flex items-center justify-center transition-all ${plan.useSurrender ? "bg-blue-600 border-blue-600 text-white" : "bg-white border-slate-300"}`}>
+                                            {plan.useSurrender && <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>}
+                                          </div>
+                                          <input
+                                            type="checkbox"
+                                            checked={plan.useSurrender}
+                                            onChange={e => updateInsurancePlan(index, "useSurrender", e.target.checked)}
+                                            className="hidden"
+                                          />
+                                          <span className={`text-sm font-bold transition-colors ${plan.useSurrender ? "text-slate-900" : "text-slate-500 group-hover/chk:text-slate-700"}`}>
+                                            เวนคืนประกัน
+                                          </span>
+                                        </label>
+
+                                        {plan.useSurrender && (
+                                          <div className="mt-4 space-y-4 animate-in fade-in slide-in-from-top-2">
+
+                                            <div className="space-y-2">
+                                              <Label className="text-xs font-bold text-slate-500">รูปแบบมูลค่าเวนคืน</Label>
+                                              <div className="flex flex-wrap gap-4">
+                                                <label className="flex items-center gap-2 cursor-pointer group/radio">
+                                                  <div className={`w-4 h-4 rounded-full border flex items-center justify-center transition-all ${plan.surrenderMode !== 'table' ? "border-blue-600" : "border-slate-300 group-hover/radio:border-blue-400"}`}>
+                                                    {plan.surrenderMode !== 'table' && <div className="w-2 h-2 rounded-full bg-blue-600"></div>}
+                                                  </div>
+                                                  <input
+                                                    type="radio"
+                                                    checked={plan.surrenderMode !== 'table'}
+                                                    onChange={() => updateInsurancePlan(index, "surrenderMode", "single")}
+                                                    className="hidden"
+                                                  />
+                                                  <span className={`text-sm ${plan.surrenderMode !== 'table' ? "text-slate-900 font-medium" : "text-slate-500"}`}>กรอกค่าเดียว</span>
+                                                </label>
+
+                                                <label className="flex items-center gap-2 cursor-pointer group/radio">
+                                                  <div className={`w-4 h-4 rounded-full border flex items-center justify-center transition-all ${plan.surrenderMode === 'table' ? "border-blue-600" : "border-slate-300 group-hover/radio:border-blue-400"}`}>
+                                                    {plan.surrenderMode === 'table' && <div className="w-2 h-2 rounded-full bg-blue-600"></div>}
+                                                  </div>
+                                                  <input
+                                                    type="radio"
+                                                    checked={plan.surrenderMode === 'table'}
+                                                    onChange={() => updateInsurancePlan(index, "surrenderMode", "table")}
+                                                    className="hidden"
+                                                  />
+                                                  <span className={`text-sm ${plan.surrenderMode === 'table' ? "text-slate-900 font-medium" : "text-slate-500"}`}>กรอกตารางเวนคืน</span>
+                                                </label>
+                                              </div>
+                                            </div>
+
+                                            <div className="space-y-2">
+                                              <Label className="text-xs font-bold text-slate-500">อายุที่เวนคืน</Label>
+                                              <div className="flex items-center gap-3">
+                                                <Input
+                                                  className="premium-input bg-white h-11 text-base font-semibold text-slate-800"
+                                                  value={plan.surrenderAge}
+                                                  onChange={e => updateInsurancePlan(index, "surrenderAge", e.target.value)}
+                                                />
+                                                <div className="flex gap-2">
+                                                  <RoundStepButton onClick={() => updateInsurancePlan(index, "surrenderAge", String(Number(plan.surrenderAge) - 1))}>-</RoundStepButton>
+                                                  <RoundStepButton onClick={() => updateInsurancePlan(index, "surrenderAge", String(Number(plan.surrenderAge) + 1))}>+</RoundStepButton>
+                                                </div>
+                                              </div>
+                                            </div>
+
+                                            {plan.surrenderMode !== 'table' && (
+                                              <div className="space-y-2 animate-in fade-in slide-in-from-top-1">
+                                                <Label className="text-xs font-bold text-slate-500">มูลค่าที่เวนคืน</Label>
+                                                <div className="flex items-center gap-3">
+                                                  <Input
+                                                    className="premium-input bg-white h-11 text-base font-semibold text-slate-800"
+                                                    value={plan.surrenderValue}
+                                                    onChange={e => updateInsurancePlan(index, "surrenderValue", e.target.value)}
+                                                    onBlur={e => updateInsurancePlan(index, "surrenderValue", formatInputDisplay(e.target.value))}
+                                                  />
+                                                  <div className="flex gap-2">
+                                                    <RoundStepButton onClick={() => updateInsurancePlan(index, "surrenderValue", String(Math.max(0, Number(String(plan.surrenderValue).replace(/,/g, "")) - 10000)))}>-</RoundStepButton>
+                                                    <RoundStepButton onClick={() => updateInsurancePlan(index, "surrenderValue", String(Number(String(plan.surrenderValue).replace(/,/g, "")) + 10000))}>+</RoundStepButton>
+                                                  </div>
+                                                </div>
+                                              </div>
+                                            )}
+
+                                          </div>
+                                        )}
+                                      </div>
+                                    </div>
+                                  )}
+                                </>
+                              )}
+
+                              {/* Pension/Accumulation Extra Fields (Existing Logic kept but styled cleaner if needed, or hidden/embedded) 
+                                  For now, strictly following the request image which only showed main fields.
+                                  However, logic dictates we validly keep extra fields if needed.
+                                  I will keep them in a collapsed section if 'expanded' is true, OR integrate them.
+                                  The user image implies a simple view. I will put extra details in an 'expanded' block, 
+                                  controlled by the 'Collapse/Expand' button logic implicitly or explicitly.
+                                  Since the mockup has a "Collapse" (ย่อ) button, I'll assume the card IS expanded.
+                              */}
+
+                              {plan.expanded && (plan.type === "สะสมทรัพย์" || plan.type === "บำนาญ") && (
+                                <div className="p-4 bg-slate-50 rounded-xl border border-slate-100 text-xs space-y-3 animate-in fade-in slide-in-from-top-1">
+                                  {plan.type === "สะสมทรัพย์" && (
+                                    <div className="grid grid-cols-2 gap-4">
+                                      <div className="space-y-1"><Label className="text-slate-500">เงินครบสัญญา</Label><Input className="h-8 text-xs bg-white" value={plan.maturityAmount} onChange={e => updateInsurancePlan(index, "maturityAmount", e.target.value)} onBlur={e => updateInsurancePlan(index, "maturityAmount", formatInputDisplay(e.target.value))} /></div>
+                                      <div className="space-y-1"><Label className="text-slate-500">Cash Back (บาท/ปี)</Label><div className="flex gap-2"><Input className="h-8 text-xs flex-1 bg-white" value={plan.cashBackAmount} onChange={e => updateInsurancePlan(index, "cashBackAmount", e.target.value)} /><Input className="h-8 text-xs w-16 bg-white" placeholder="ปี" value={plan.cashBackFrequency} onChange={e => updateInsurancePlan(index, "cashBackFrequency", e.target.value)} /></div></div>
+                                    </div>
+                                  )}
+                                  {plan.type === "บำนาญ" && (
+                                    <div className="space-y-3">
+                                      <div className="flex gap-4">
+                                        <div className="flex-1 space-y-1"><Label className="text-slate-500">ช่วงรับบำนาญ</Label><div className="flex gap-2"><Input className="h-8 text-xs bg-white" value={plan.pensionStartAge} onChange={e => updateInsurancePlan(index, "pensionStartAge", e.target.value)} /><span className="self-center">-</span><Input className="h-8 text-xs bg-white" value={plan.pensionEndAge} onChange={e => updateInsurancePlan(index, "pensionEndAge", e.target.value)} /></div></div>
+                                        <div className="flex-1 space-y-1"><Label className="text-slate-500">เงินบำนาญ/ปี</Label><Input className="h-8 text-xs bg-white" value={plan.pensionAmount} onChange={e => updateInsurancePlan(index, "pensionAmount", e.target.value)} onBlur={e => updateInsurancePlan(index, "pensionAmount", formatInputDisplay(e.target.value))} /></div>
+                                      </div>
+                                    </div>
+                                  )}
+                                </div>
+                              )}
+
+                            </div>
+
+                            {/* Footer Actions */}
+                            <div className="flex items-center justify-between mt-6 pt-4 border-t border-slate-100">
                               <button
-                                type="button"
                                 onClick={() => removeInsurancePlan(plan.id)}
-                                className="text-slate-400 hover:text-red-500 transition-colors"
+                                className="px-4 py-2 bg-red-100 hover:bg-red-200 text-red-600 text-sm font-bold rounded-xl transition-colors"
                               >
-                                <CloseIcon className="w-4 h-4" />
+                                ลบ
                               </button>
+
+                              <div className="flex items-center gap-2">
+                                <button
+                                  onClick={() => updateInsurancePlan(index, "expanded", !plan.expanded)}
+                                  className="px-4 py-2 bg-amber-100 hover:bg-amber-200 text-amber-700 text-sm font-bold rounded-xl transition-colors"
+                                >
+                                  {plan.expanded ? "ย่อ" : "ขยาย"}
+                                </button>
+                                <button
+                                  onClick={() => toggleTable(plan.id)}
+                                  className={`px-4 py-2 text-sm font-bold rounded-xl transition-colors ${openTables[plan.id] ? "bg-slate-800 text-white" : "bg-blue-100 hover:bg-blue-200 text-blue-700"}`}
+                                >
+                                  {openTables[plan.id] ? "ปิดตาราง" : "ดูตาราง"}
+                                </button>
+                              </div>
                             </div>
+
+                            {/* Inline Table Section */}
+                            {openTables[plan.id] && (
+                              <div className="mt-4 pt-4 border-t border-slate-100 animate-in fade-in slide-in-from-top-4">
+                                <div className="bg-slate-50/50 rounded-xl border border-slate-200 overflow-hidden">
+                                  <div className="px-4 py-3 bg-slate-100/50 border-b border-slate-200 flex justify-between items-center">
+                                    <span className="text-xs font-bold text-slate-700">ตารางผลประโยชน์ (Cash Flow & Protection)</span>
+                                    <span className="text-[10px] text-slate-400">แสดงถึงอายุ 100 ปี</span>
+                                  </div>
+                                  <div className="max-h-[300px] overflow-y-auto custom-scrollbar">
+                                    <table className="w-full text-xs text-left">
+                                      <thead className="bg-white sticky top-0 shadow-sm z-10">
+                                        <tr>
+                                          <th className="px-3 py-2 font-semibold text-slate-600 border-b">อายุ</th>
+                                          {plan.surrenderMode === "table" && <th className="px-3 py-2 font-semibold text-slate-600 border-b text-right">เวนคืน</th>}
+                                          <th className="px-3 py-2 font-semibold text-slate-600 border-b text-right">รับเงิน</th>
+                                          <th className="px-3 py-2 font-semibold text-slate-600 border-b text-right">ทุนประกัน</th>
+                                          <th className="px-3 py-2 font-semibold text-slate-600 border-b pl-4">สถานะ</th>
+                                        </tr>
+                                      </thead>
+                                      <tbody className="divide-y divide-slate-100 bg-white">
+                                        {Array.from({ length: 100 - Number(form.currentAge) + 1 }, (_, i) => Number(form.currentAge) + i).map(age => {
+                                          let flow = 0;
+                                          let isPension = false;
+                                          let isSurrenderYear = false;
+                                          let statusText = "";
+                                          let rowClass = "hover:bg-slate-50";
+
+                                          const sumAssured = Number(String(plan.sumAssured).replace(/,/g, ""));
+                                          const coverageAge = Number(plan.coverageAge);
+                                          const surrenderAge = Number(plan.surrenderAge);
+
+                                          // Check Surrender
+                                          if (plan.useSurrender && age === surrenderAge && plan.type !== "ชั่วระยะเวลา") {
+                                            isSurrenderYear = true;
+                                            let sv = Number(String(plan.surrenderValue).replace(/,/g, ""));
+                                            if (plan.surrenderMode === "table" && plan.surrenderTableData) {
+                                              const row = plan.surrenderTableData.find(d => d.age === age);
+                                              if (row) sv = Number(String(row.amount).replace(/,/g, ""));
+                                            }
+                                            flow += sv;
+                                            statusText = "เวนคืนกรมธรรม์";
+                                            rowClass = "bg-orange-50 hover:bg-orange-100";
+                                          } else if (age <= coverageAge) {
+                                            // Active Coverage
+                                            statusText = "คุ้มครอง";
+
+                                            // Cash Inflow Logic
+                                            if (plan.type === "สะสมทรัพย์") {
+                                              const maturity = Number(String(plan.maturityAmount).replace(/,/g, ""));
+                                              const cashBack = Number(String(plan.cashBackAmount).replace(/,/g, ""));
+                                              const freq = Number(plan.cashBackFrequency) || 1;
+                                              const policyYear = age - Number(form.currentAge);
+
+                                              if (age === coverageAge) flow += maturity;
+                                              if (policyYear > 0 && policyYear % freq === 0) flow += cashBack;
+                                            }
+
+                                            if (plan.type === "บำนาญ") {
+                                              if (plan.unequalPension && plan.pensionTiers && plan.pensionTiers.length > 0) {
+                                                const tier = plan.pensionTiers.find(t => age >= Number(t.startAge) && age <= Number(t.endAge));
+                                                if (tier) {
+                                                  flow += Number(String(tier.amount).replace(/,/g, ""));
+                                                  isPension = true;
+                                                }
+                                              } else {
+                                                let pensionAmt = Number(String(plan.pensionAmount).replace(/,/g, ""));
+                                                if (age >= Number(plan.pensionStartAge) && age <= (Number(plan.pensionEndAge) || 100)) {
+                                                  flow += pensionAmt;
+                                                  isPension = true;
+                                                }
+                                              }
+                                            }
+
+                                            if (flow > 0) {
+                                              statusText = isPension ? "รับบำนาญ" : "รับเงินคืน";
+                                              rowClass = "bg-emerald-50 hover:bg-emerald-100";
+                                            }
+                                          } else {
+                                            // Expired
+                                            statusText = "จบสัญญา";
+                                            rowClass = "text-slate-300 bg-slate-50";
+                                          }
+
+                                          // Death Benefit (Simplified for inline view)
+                                          let db = (age <= coverageAge && !isSurrenderYear && (age < surrenderAge || !plan.useSurrender)) ? sumAssured : 0;
+
+                                          // Check Death Year
+                                          // Check Death Year
+                                          const lifeExpectancy = Number(String(form.lifeExpectancy).replace(/,/g, ""));
+                                          if (age === lifeExpectancy) {
+                                            statusText = "เสียชีวิต (End of Projection)";
+                                            rowClass = "bg-red-50 hover:bg-red-100 font-bold";
+                                            if (db > 0) flow += db; // Death Benefit payout
+                                          }
+
+                                          // If Surrender Mode is Table, allow input
+                                          const isTableEdit = plan.surrenderMode === "table" && plan.useSurrender;
+                                          const tableVal = plan.surrenderTableData?.find(d => d.age === age)?.amount || "";
+
+                                          return (
+                                            <tr key={age} className={`transition-colors border-b last:border-0 ${rowClass}`}>
+                                              <td className="px-3 py-2 border-r border-slate-100">{age}</td>
+
+                                              {/* Surrender Table Input Column */}
+                                              {plan.surrenderMode === "table" && (
+                                                <td className="px-3 py-1 border-r border-slate-100 text-right w-24">
+                                                  {isTableEdit ? (
+                                                    <input
+                                                      className="w-full text-right bg-white border border-slate-200 rounded px-1 py-0.5 text-xs focus:ring-1 focus:ring-blue-500 outline-none"
+                                                      placeholder="-"
+                                                      value={tableVal}
+                                                      onChange={(e) => updateSurrenderTable(index, age, e.target.value)}
+                                                      onBlur={(e) => updateSurrenderTable(index, age, formatInputDisplay(e.target.value))}
+                                                    />
+                                                  ) : (
+                                                    <span className="text-slate-300">-</span>
+                                                  )}
+                                                </td>
+                                              )}
+
+                                              <td className={`px-3 py-2 text-right border-r border-slate-100 font-mono ${flow > 0 ? "text-emerald-600 font-bold" : "text-slate-400"}`}>
+                                                {flow > 0 ? `+${formatNumber(flow)}` : "-"}
+                                              </td>
+                                              <td className="px-3 py-2 text-right border-r border-slate-100 font-mono text-slate-600">
+                                                {db > 0 ? formatNumber(db) : "-"}
+                                              </td>
+                                              <td className="px-3 py-2 pl-4 text-[10px] text-slate-500">
+                                                {statusText}
+                                              </td>
+                                            </tr>
+                                          );
+                                        })}
+                                      </tbody>
+                                    </table>
+                                  </div>
+                                  <div className="bg-slate-50 p-2 text-center border-t border-slate-200">
+                                    <span className="text-[10px] text-slate-400">ตารางแสดงกระแสเงินสดตามกรมธรรม์เบื้องต้น</span>
+                                  </div>
+                                </div>
+                              </div>
+                            )}
+
                           </div>
-
-                          {plan.expanded && (
-                            <div className="space-y-3 animate-in fade-in slide-in-from-top-1 duration-200 border-t border-slate-100 pt-2">
-                              <div className="space-y-1">
-                                <Label className="text-[11px] text-slate-600">ประเภทประกัน</Label>
-                                <select
-                                  className="h-9 w-full rounded-lg border-transparent bg-secondary/50 px-3 text-xs font-medium text-foreground focus:bg-background focus:border-primary focus:ring-2 focus:ring-primary/20 transition-all"
-                                  value={plan.type}
-                                  onChange={(e) => updateInsurancePlan(index, "type", e.target.value)}
-                                >
-                                  <option value="ตลอดชีพ">ตลอดชีพ (Whole Life)</option>
-                                  <option value="สะสมทรัพย์">สะสมทรัพย์ (Endowment)</option>
-                                  <option value="บำนาญ">บำนาญ (Annuity)</option>
-                                  <option value="ชั่วระยะเวลา">ชั่วระยะเวลา (Term)</option>
-                                  <option value="Unit Linked">Unit Linked</option>
-                                </select>
-                              </div>
-
-                              <div className="space-y-1">
-                                <Label className="text-[11px] text-slate-600">คุ้มครองถึงอายุ (ปี)</Label>
-                                <Input
-                                  className="h-8 text-xs"
-                                  type="text"
-                                  value={plan.coverageAge}
-                                  onChange={(e) => updateInsurancePlan(index, "coverageAge", e.target.value)}
-                                />
-                              </div>
-
-                              <div className="space-y-1">
-                                <Label className="text-[11px] text-slate-600">ทุนประกัน (บาท)</Label>
-                                <Input
-                                  className="h-8 text-xs"
-                                  type="text"
-                                  value={plan.sumAssured}
-                                  onChange={(e) => updateInsurancePlan(index, "sumAssured", e.target.value)}
-                                  onBlur={(e) => updateInsurancePlan(index, "sumAssured", formatInputDisplay(e.target.value))}
-                                />
-                              </div>
-
-                              {/* Specific Fields based on Type */}
-                              {plan.type === "สะสมทรัพย์" && (
-                                <>
-                                  <div className="space-y-1">
-                                    <Label className="text-[11px] font-bold text-slate-500">เงินครบสัญญา (บาท)</Label>
-                                    <Input
-                                      className="h-9 text-xs font-medium bg-slate-50/50 border-input/50 focus:bg-white focus:ring-2 focus:ring-blue-500/20 rounded-lg transition-all"
-                                      value={plan.maturityAmount}
-                                      onChange={(e) => updateInsurancePlan(index, "maturityAmount", e.target.value)}
-                                      onBlur={(e) => updateInsurancePlan(index, "maturityAmount", formatInputDisplay(e.target.value))}
-                                    />
-                                  </div>
-                                  <div className="grid grid-cols-2 gap-2">
-                                    <div className="space-y-1">
-                                      <Label className="text-[11px] font-bold text-slate-500">เงินคืนระหว่างสัญญา</Label>
-                                      <Input
-                                        className="h-9 text-xs font-medium bg-slate-50/50 border-input/50 focus:bg-white focus:ring-2 focus:ring-blue-500/20 rounded-lg transition-all"
-                                        value={plan.cashBackAmount}
-                                        onChange={(e) => updateInsurancePlan(index, "cashBackAmount", e.target.value)}
-                                        onBlur={(e) => updateInsurancePlan(index, "cashBackAmount", formatInputDisplay(e.target.value))}
-                                      />
-                                    </div>
-                                    <div className="space-y-1">
-                                      <Label className="text-[11px] font-bold text-slate-500">คืนทุกๆ (ปี)</Label>
-                                      <Input
-                                        className="h-9 text-xs font-medium bg-slate-50/50 border-input/50 focus:bg-white focus:ring-2 focus:ring-blue-500/20 rounded-lg transition-all"
-                                        value={plan.cashBackFrequency}
-                                        onChange={(e) => updateInsurancePlan(index, "cashBackFrequency", e.target.value)}
-                                      />
-                                    </div>
-                                  </div>
-                                </>
-                              )}
-
-                              {plan.type === "บำนาญ" && (
-                                <>
-                                  <div className="space-y-1">
-                                    <Label className="text-[11px] font-bold text-slate-500">ความคุ้มครองก่อนรับบำนาญ</Label>
-                                    <Input
-                                      className="h-9 text-xs font-medium bg-slate-50/50 border-input/50 focus:bg-white focus:ring-2 focus:ring-blue-500/20 rounded-lg transition-all"
-                                      value={plan.deathBenefitPrePension}
-                                      onChange={(e) => updateInsurancePlan(index, "deathBenefitPrePension", e.target.value)}
-                                      onBlur={(e) => updateInsurancePlan(index, "deathBenefitPrePension", formatInputDisplay(e.target.value))}
-                                    />
-                                  </div>
-                                  <div className="flex items-center gap-2 py-1">
-                                    <input
-                                      type="checkbox"
-                                      id={`chkUnequalPension-${plan.id}`}
-                                      className="h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
-                                      checked={plan.unequalPension}
-                                      onChange={(e) => updateInsurancePlan(index, "unequalPension", e.target.checked)}
-                                    />
-                                    <Label htmlFor={`chkUnequalPension-${plan.id}`} className="text-[11px] font-medium text-slate-700">เงินบำนาญไม่เท่ากันทุกปี</Label>
-                                  </div>
-
-                                  {!plan.unequalPension ? (
-                                    <>
-                                      <div className="space-y-1">
-                                        <Label className="text-[11px] font-bold text-slate-500">รับบำนาญตั้งแต่อายุ - ถึงอายุ</Label>
-                                        <div className="flex gap-2">
-                                          <Input
-                                            className="h-9 text-xs font-medium bg-slate-50/50 border-input/50 focus:bg-white focus:ring-2 focus:ring-blue-500/20 rounded-lg transition-all"
-                                            value={plan.pensionStartAge}
-                                            onChange={(e) => updateInsurancePlan(index, "pensionStartAge", e.target.value)}
-                                          />
-                                          <span className="self-center text-slate-400">-</span>
-                                          <Input
-                                            className="h-9 text-xs font-medium bg-slate-50/50 border-input/50 focus:bg-white focus:ring-2 focus:ring-blue-500/20 rounded-lg transition-all"
-                                            value={plan.pensionEndAge}
-                                            onChange={(e) => updateInsurancePlan(index, "pensionEndAge", e.target.value)}
-                                          />
-                                        </div>
-                                      </div>
-                                      <div className="space-y-1">
-                                        <Label className="text-[11px] font-bold text-slate-500">เงินบำนาญต่อปี (% ของทุน หรือ ระบุเงิน)</Label>
-                                        <div className="flex gap-2">
-                                          <div className="relative flex-1">
-                                            <Input
-                                              className="h-9 text-xs pr-6 font-medium bg-slate-50/50 border-input/50 focus:bg-white focus:ring-2 focus:ring-blue-500/20 rounded-lg transition-all"
-                                              placeholder="%"
-                                              value={plan.pensionPercent}
-                                              onChange={(e) => updateInsurancePlan(index, "pensionPercent", e.target.value)}
-                                            />
-                                            <span className="absolute right-2 top-2.5 text-[10px] text-slate-400">%</span>
-                                          </div>
-                                          <div className="relative flex-[2]">
-                                            <Input
-                                              className="h-9 text-xs font-medium bg-slate-50/50 border-input/50 focus:bg-white focus:ring-2 focus:ring-blue-500/20 rounded-lg transition-all"
-                                              placeholder="บาท"
-                                              value={plan.pensionAmount}
-                                              onChange={(e) => updateInsurancePlan(index, "pensionAmount", e.target.value)}
-                                              onBlur={(e) => updateInsurancePlan(index, "pensionAmount", formatInputDisplay(e.target.value))}
-                                            />
-                                          </div>
-                                        </div>
-                                      </div>
-                                    </>
-                                  ) : (
-                                    <div className="space-y-3 rounded-lg bg-slate-50/50 p-3 border border-slate-100 mt-2">
-                                      {/* Re-using checkbox for visual consistency if needed, but the outer one controls toggle. Content inside: */}
-                                      <div className="space-y-3">
-                                        {(plan.pensionTiers || []).map((tier, tIndex) => (
-                                          <div key={tIndex} className="p-3 bg-white border border-slate-200 rounded-xl space-y-3 relative shadow-sm">
-                                            <div className="space-y-1">
-                                              <Label className="text-[10px] font-bold text-slate-400 uppercase tracking-wide">ช่วงอายุ</Label>
-                                              <div className="flex items-center gap-2">
-                                                <input
-                                                  className="w-full h-8 text-center text-xs font-bold rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-all"
-                                                  value={tier.startAge}
-                                                  onChange={(e) => updateInsurancePlanTier(index, tIndex, "startAge", e.target.value)}
-                                                />
-                                                <span className="text-slate-400">-</span>
-                                                <input
-                                                  className="w-full h-8 text-center text-xs font-bold rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-all"
-                                                  value={tier.endAge}
-                                                  onChange={(e) => updateInsurancePlanTier(index, tIndex, "endAge", e.target.value)}
-                                                />
-                                              </div>
-                                            </div>
-
-                                            <div className="space-y-1">
-                                              <Label className="text-[10px] font-bold text-slate-400 uppercase tracking-wide">เงินบำนาญ (ปีละ)</Label>
-                                              <div className="flex items-center gap-2">
-                                                <input
-                                                  className="flex-1 h-9 rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-bold shadow-sm focus:bg-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-all"
-                                                  value={tier.amount}
-                                                  onChange={(e) => updateInsurancePlanTier(index, tIndex, "amount", e.target.value)}
-                                                  onBlur={(e) => updateInsurancePlanTier(index, tIndex, "amount", formatInputDisplay(e.target.value))}
-                                                />
-                                                <button onClick={() => changeInsurancePlanTierAmount(index, tIndex, -1000)} className="h-9 w-9 rounded-full border border-slate-200 bg-white text-slate-400 hover:text-slate-600 hover:bg-slate-50 flex items-center justify-center shadow-sm transition-all hover:scale-105 active:scale-95">
-                                                  -
-                                                </button>
-                                                <button onClick={() => changeInsurancePlanTierAmount(index, tIndex, 1000)} className="h-9 w-9 rounded-full border border-slate-200 bg-white text-slate-400 hover:text-slate-600 hover:bg-slate-50 flex items-center justify-center shadow-sm transition-all hover:scale-105 active:scale-95">
-                                                  +
-                                                </button>
-                                              </div>
-                                            </div>
-
-                                            <button
-                                              onClick={() => removeInsurancePlanTier(index, tIndex)}
-                                              className="absolute top-2 right-2 p-1.5 text-slate-300 hover:text-rose-500 hover:bg-rose-50 rounded-full transition-all"
-                                            >
-                                              <CloseIcon className="w-3 h-3" />
-                                            </button>
-                                          </div>
-                                        ))}
-
-                                        <button
-                                          onClick={() => addInsurancePlanTier(index)}
-                                          className="w-full py-2 bg-blue-50 text-blue-600 text-xs rounded-lg hover:bg-blue-100 transition-colors font-bold flex items-center justify-center gap-1 border border-blue-100 border-dashed"
-                                        >
-                                          + เพิ่มช่วงบำนาญ
-                                        </button>
-                                      </div>
-                                    </div>
-                                  )}
-                                </>
-                              )}
-
-                              {/* Surrender Option */}
-                              {plan.type !== "ชั่วระยะเวลา" && (
-                                <div className="space-y-2 pt-2 border-t border-slate-100">
-                                  <div className="flex items-center gap-2">
-                                    <input
-                                      type="checkbox"
-                                      id={`chkSurrender-${plan.id}`}
-                                      className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-                                      checked={plan.useSurrender}
-                                      onChange={(e) => updateInsurancePlan(index, "useSurrender", e.target.checked)}
-                                    />
-                                    <Label htmlFor={`chkSurrender-${plan.id}`} className="text-[11px] text-slate-700">เวนคืนประกัน</Label>
-                                  </div>
-                                  {plan.useSurrender && (
-                                    <div className="pl-6 space-y-3">
-                                      <div className="space-y-1">
-                                        <Label className="text-[11px] text-slate-700 font-semibold">รูปแบบมูลค่าเวนคืน</Label>
-                                        <div className="flex items-center gap-4">
-                                          <label className="flex items-center gap-1.5 text-[11px] text-slate-600 cursor-pointer">
-                                            <input
-                                              type="radio"
-                                              className="h-3 w-3 text-blue-600 focus:ring-blue-500"
-                                              checked={plan.surrenderMode !== "table"}
-                                              onChange={() => updateInsurancePlan(index, "surrenderMode", "single")}
-                                            />
-                                            กรอกค่าเดียว
-                                          </label>
-                                          <label className="flex items-center gap-1.5 text-[11px] text-slate-600 cursor-pointer">
-                                            <input
-                                              type="radio"
-                                              className="h-3 w-3 text-blue-600 focus:ring-blue-500"
-                                              checked={plan.surrenderMode === "table"}
-                                              onChange={() => updateInsurancePlan(index, "surrenderMode", "table")}
-                                            />
-                                            กรอกตารางเวนคืน
-                                          </label>
-                                        </div>
-                                      </div>
-
-                                      <div className="space-y-1">
-                                        <Label className="text-[10px] text-slate-500">อายุที่เวนคืน</Label>
-                                        <div className="flex items-center gap-2">
-                                          <Input
-                                            className="h-8 text-xs font-medium"
-                                            value={plan.surrenderAge}
-                                            onChange={(e) => updateInsurancePlan(index, "surrenderAge", e.target.value)}
-                                          />
-                                          <div className="flex gap-1">
-                                            <RoundStepButton onClick={() => updateInsurancePlan(index, "surrenderAge", String(Number(plan.surrenderAge) - 1))}>-</RoundStepButton>
-                                            <RoundStepButton onClick={() => updateInsurancePlan(index, "surrenderAge", String(Number(plan.surrenderAge) + 1))}>+</RoundStepButton>
-                                          </div>
-                                        </div>
-                                      </div>
-
-                                      {plan.surrenderMode === "table" ? (
-                                        <div>
-                                          <Button
-                                            type="button"
-                                            className="w-full text-xs h-8 bg-blue-600 hover:bg-blue-700 text-white shadow-sm transition-all"
-                                            onClick={() => {
-                                              setForm(prev => ({ ...prev, selectedPlanId: plan.id }));
-                                              setShowInsuranceTable(true);
-                                            }}
-                                          >
-                                            กรอกตารางเวนคืน
-                                          </Button>
-                                        </div>
-                                      ) : (
-                                        <div className="space-y-1">
-                                          <Label className="text-[10px] text-slate-500">มูลค่าที่เวนคืน</Label>
-                                          <div className="flex items-center gap-2">
-                                            <Input
-                                              className="h-8 text-xs font-medium"
-                                              value={plan.surrenderValue}
-                                              onChange={(e) => updateInsurancePlan(index, "surrenderValue", e.target.value)}
-                                              onBlur={(e) => updateInsurancePlan(index, "surrenderValue", formatInputDisplay(e.target.value))}
-                                            />
-                                            <div className="flex gap-1">
-                                              <RoundStepButton onClick={() => {
-                                                const v = Number(String(plan.surrenderValue).replace(/,/g, "")) || 0;
-                                                updateInsurancePlan(index, "surrenderValue", formatInputDisplay(v - 1000));
-                                              }}>-</RoundStepButton>
-                                              <RoundStepButton onClick={() => {
-                                                const v = Number(String(plan.surrenderValue).replace(/,/g, "")) || 0;
-                                                updateInsurancePlan(index, "surrenderValue", formatInputDisplay(v + 1000));
-                                              }}>+</RoundStepButton>
-                                            </div>
-                                          </div>
-                                        </div>
-                                      )}
-                                    </div>
-                                  )}
-                                </div>
-                              )}
-                              {/* Footer Actions */}
-                              <div className="flex items-center justify-between pt-3 border-t border-slate-100 mt-2">
-                                <Button
-                                  variant="ghost"
-                                  size="sm"
-                                  className="h-7 px-2 text-[10px] text-rose-500 hover:text-rose-600 hover:bg-rose-50"
-                                  onClick={() => removeInsurancePlan(plan.id)}
-                                >
-                                  ลบแผนนี้
-                                </Button>
-                                <div className="flex gap-2">
-                                  <Button
-                                    variant="secondary"
-                                    size="sm"
-                                    className="h-7 text-[10px] bg-amber-50 text-amber-600 hover:bg-amber-100 border border-amber-100"
-                                    onClick={() => updateInsurancePlan(index, "expanded", false)}
-                                  >
-                                    ย่อ
-                                  </Button>
-                                  <Button
-                                    variant="secondary"
-                                    size="sm"
-                                    className="h-7 text-[10px] bg-blue-50 text-blue-600 hover:bg-blue-100 border border-blue-100"
-                                    onClick={() => {
-                                      setForm(prev => ({ ...prev, selectedPlanId: plan.id }));
-                                      setShowInsuranceTable(true);
-                                    }}
-                                  >
-                                    ดูตาราง
-                                  </Button>
-                                </div>
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                  {/* ------------------------------------------- */}
-
-
-                </CollapsibleSection>
-              </div>
-            )}
-
-            {/* 3. RETIREMENT GOAL SECTION */}
-            {inputStep === 3 && (
-              <div className="space-y-4 animate-in fade-in slide-in-from-right-8 duration-500">
-                <CollapsibleSection
-                  title="เป้าหมายเกษียณ"
-                  defaultOpen={true}
-                  icon={<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2v20" /><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" /></svg>}
-                  iconColorClass="bg-amber-50 text-amber-600"
-                >
-                  <div className="space-y-1">
-                    <Label className="text-[11px] text-slate-600">เงินก้อนตอนเกษียณ (เช่น กบข., บำเหน็จ)</Label>
-                    <div className="flex items-center gap-2">
-                      <Input className="h-9 bg-secondary/50 border-transparent focus:bg-background focus:ring-2 focus:ring-primary/20 text-xs font-medium text-foreground rounded-lg transition-all" type="text" value={form.retireFundOther} onChange={handleChange("retireFundOther")} onFocus={handleNumericFocus("retireFundOther")} onBlur={handleNumericBlur("retireFundOther")} />
-                      <div className="flex gap-1"><SmallStepButton onClick={changeBy("retireFundOther", -50000)}>-</SmallStepButton><SmallStepButton onClick={changeBy("retireFundOther", 50000)}>+</SmallStepButton></div>
-                    </div>
-                  </div>
-
-                  <div className="space-y-1">
-                    <Label className="text-[11px] text-slate-600">เงินเดือนหลังเกษียณ (ต่อเดือน)</Label>
-                    <div className="flex items-center gap-2">
-                      <Input className="h-9 bg-secondary/50 border-transparent focus:bg-background focus:ring-2 focus:ring-primary/20 text-xs font-medium text-foreground rounded-lg transition-all" type="text" value={form.retireMonthlyIncome} onChange={handleChange("retireMonthlyIncome")} onFocus={handleNumericFocus("retireMonthlyIncome")} onBlur={handleNumericBlur("retireMonthlyIncome")} />
-                      <div className="flex gap-1"><SmallStepButton onClick={changeBy("retireMonthlyIncome", -500)}>-</SmallStepButton><SmallStepButton onClick={changeBy("retireMonthlyIncome", 500)}>+</SmallStepButton></div>
-                    </div>
-                  </div>
-
-                  <div className="space-y-1">
-                    <div className="flex items-center justify-between">
-                      <Label className="text-[11px] text-slate-600">ผลตอบแทนเฉลี่ยหลังเกษียณ (% ต่อปี)</Label>
-                      <span className="rounded-full bg-indigo-50 px-2 py-[1px] text-[10px] text-indigo-600">Premium Plan</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Input className="h-9 bg-secondary/50 border-transparent focus:bg-background focus:ring-2 focus:ring-primary/20 text-xs font-medium text-foreground rounded-lg transition-all" type="text" value={form.retireReturnAfter} onChange={handleChange("retireReturnAfter")} onFocus={handleNumericFocus("retireReturnAfter")} onBlur={handleNumericBlur("retireReturnAfter")} />
-                      <div className="flex gap-1"><SmallStepButton onClick={changeBy("retireReturnAfter", -0.1)}>-</SmallStepButton><SmallStepButton onClick={changeBy("retireReturnAfter", 0.1)}>+</SmallStepButton></div>
-                    </div>
-                  </div>
-
-                  <div className="space-y-1">
-                    <Label className="text-[11px] text-slate-600">ค่าใช้จ่ายรายเดือนหลังเกษียณ (ต่อเดือน ไม่คิดเงินเฟ้อ)</Label>
-                    <div className="flex items-center gap-2">
-                      <Input className="h-9 bg-secondary/50 border-transparent focus:bg-background focus:ring-2 focus:ring-primary/20 text-xs font-medium text-foreground rounded-lg transition-all" type="text" value={form.retireExtraExpense} onChange={handleChange("retireExtraExpense")} onFocus={handleNumericFocus("retireExtraExpense")} onBlur={handleNumericBlur("retireExtraExpense")} />
-                      <div className="flex gap-1"><SmallStepButton onClick={changeBy("retireExtraExpense", -500)}>-</SmallStepButton><SmallStepButton onClick={changeBy("retireExtraExpense", 500)}>+</SmallStepButton></div>
-                    </div>
-                  </div>
-
-                  <div className="space-y-1">
-                    <Label className="text-[11px] text-slate-600">แนวโน้มการใช้จ่าย</Label>
-                    <div className="flex flex-col gap-1">
-                      <label className="flex items-center gap-2 text-[11px]">
-                        <input type="radio" name="retireSpendMode" value="flat" checked={retireSpendMode === "flat"} onChange={() => setRetireSpendMode("flat")} className="h-3 w-3" />
-                        <span>ปรับเปอร์เซ็นต์การใช้จ่ายต่อปี</span>
-                      </label>
-                      <label className="flex items-center gap-2 text-[11px]">
-                        <input type="radio" name="retireSpendMode" value="step5" checked={retireSpendMode === "step5"} onChange={() => setRetireSpendMode("step5")} className="h-3 w-3" />
-                        <span>ปรับตามอายุทุกปีที่ 5 <span className="rounded-full bg-indigo-50 px-2 py-[1px] text-[10px] text-indigo-600">Premium Plan</span></span>
-                      </label>
-                    </div>
-                  </div>
-
-                  <div className="space-y-1">
-                    <div className="flex items-center justify-between">
-                      <Label className="text-[11px] text-slate-600">แนวโน้มการใช้จ่าย % ต่อปี (เมื่อคิดว่าใช้จ่ายลดลง)</Label>
-                      <span className="rounded-full bg-indigo-50 px-2 py-[1px] text-[10px] text-indigo-600">Premium Plan</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Input className="h-9 bg-secondary/50 border-transparent focus:bg-background focus:ring-2 focus:ring-primary/20 text-xs font-medium text-foreground rounded-lg transition-all" type="text" value={form.retireSpendTrendPercent} onChange={handleChange("retireSpendTrendPercent")} onFocus={handleNumericFocus("retireSpendTrendPercent")} onBlur={handleNumericBlur("retireSpendTrendPercent")} />
-                      <div className="flex gap-1">
-                        <SmallStepButton onClick={changeBy("retireSpendTrendPercent", -0.5)}>-</SmallStepButton>
-                        <SmallStepButton onClick={changeBy("retireSpendTrendPercent", 0.5)}>+</SmallStepButton>
+                        ))}
+                        {form.insurancePlans.length === 0 && (
+                          <div className="flex flex-col items-center justify-center py-12 border-2 border-dashed border-slate-200 rounded-3xl bg-slate-50/50">
+                            <span className="text-slate-400 font-bold mb-2">ยังไม่มีแผนประกัน</span>
+                            <Button variant="ghost" className="text-blue-600 bg-blue-50 hover:bg-blue-100" onClick={addInsurancePlan}>+ เพิ่มรายการใหม่</Button>
+                          </div>
+                        )}
                       </div>
                     </div>
                   </div>
-
-                  <div className="space-y-1">
-                    <div className="flex items-center justify-between">
-                      <Label className="text-[11px] text-slate-600">รายจ่ายพิเศษประจำปีช่วงเกษียณ</Label>
-                      <Button type="button" variant="outline" className="h-7 px-3 text-[11px]">จัดการ</Button>
-                    </div>
-                    <div className="rounded-md bg-slate-50 px-3 py-2 text-[11px] text-slate-500">ไม่มีรายจ่ายพิเศษ (ใช้ค่า {formatNumber(form.retireSpecialAnnual || "0")} บาท/ปี)</div>
-                  </div>
-
-                  <div className="space-y-1">
-                    <Label className="text-[11px] text-slate-600">บวกเงินก้อนพิเศษ (มรดก)</Label>
-                    <div className="flex items-center gap-2">
-                      <Input className="h-8 text-xs" type="text" value={form.legacyFund} onChange={handleChange("legacyFund")} onFocus={handleNumericFocus("legacyFund")} onBlur={handleNumericBlur("legacyFund")} />
-                      <div className="flex gap-1">
-                        <SmallStepButton onClick={changeBy("legacyFund", -5000)}>-</SmallStepButton>
-                        <SmallStepButton onClick={changeBy("legacyFund", 5000)}>+</SmallStepButton>
+                )}
+                {inputStep === 3 && (
+                  <div className="space-y-8 animate-in fade-in slide-in-from-right-4 duration-500">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+                      <div className="space-y-6">
+                        <div className="space-y-2"><Label className="text-sm font-bold text-slate-700">เงินก้อนเกษียณ (บำเหน็จ/กบข.)</Label><div className="flex items-center gap-2"><Input className="premium-input text-lg" value={form.retireFundOther} onChange={handleChange("retireFundOther")} onFocus={handleNumericFocus("retireFundOther")} onBlur={handleNumericBlur("retireFundOther")} /><RoundStepButton onClick={changeBy("retireFundOther", 50000)}>+</RoundStepButton></div></div>
+                        <div className="space-y-2"><Label className="text-sm font-bold text-slate-700">รายได้หลังเกษียณ (ต่อเดือน)</Label><div className="flex items-center gap-2"><Input className="premium-input text-lg" value={form.retireMonthlyIncome} onChange={handleChange("retireMonthlyIncome")} onFocus={handleNumericFocus("retireMonthlyIncome")} onBlur={handleNumericBlur("retireMonthlyIncome")} /><RoundStepButton onClick={changeBy("retireMonthlyIncome", 1000)}>+</RoundStepButton></div></div>
+                      </div>
+                      <div className="space-y-6">
+                        <div className="space-y-2"><Label className="text-sm font-bold text-slate-700">ค่าใช้จ่ายที่ต้องการ (ต่อเดือน)</Label><div className="flex items-center gap-2"><Input className="premium-input text-lg font-bold text-indigo-600 bg-indigo-50/50 border-indigo-100" value={form.retireExtraExpense} onChange={handleChange("retireExtraExpense")} onFocus={handleNumericFocus("retireExtraExpense")} onBlur={handleNumericBlur("retireExtraExpense")} /><RoundStepButton onClick={changeBy("retireExtraExpense", 1000)}>+</RoundStepButton></div></div>
+                        <div className="space-y-2"><Label className="text-sm font-bold text-slate-700">ผลตอบแทนหลังเกษียณ (%)</Label><div className="flex items-center gap-2"><Input className="premium-input text-lg" value={form.retireReturnAfter} onChange={handleChange("retireReturnAfter")} /><RoundStepButton onClick={changeBy("retireReturnAfter", 0.5)}>+</RoundStepButton></div></div>
                       </div>
                     </div>
                   </div>
+                )}
 
-                  <div className="space-y-1">
-                    <Label className="text-[11px] text-slate-600">Note</Label>
-                    <textarea className="min-h-[80px] w-full rounded-md border border-slate-200 bg-white px-2 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-slate-300" value={form.retireNote} onChange={(e) => setForm((prev) => ({ ...prev, retireNote: e.target.value }))} placeholder="เขียนโน้ตเพิ่มเติม..." />
-                  </div>
-
-                </CollapsibleSection>
-
-                <div className="space-y-4 pt-2">
-                  <div className="flex justify-end pt-2">
-                    <Button type="button" variant="ghost" className="h-8 px-4 text-xs text-slate-400 hover:text-slate-600 hover:bg-slate-100" onClick={resetRetirement}>รีเซ็ตข้อมูลทั้งหมด</Button>
-                  </div>
-
-                  <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-3 relative overflow-hidden">
-                    <div className="absolute top-0 right-0 w-20 h-20 bg-blue-50 rounded-bl-full -mr-10 -mt-10 z-0 pointer-events-none"></div>
-
-                    <div className="flex items-center justify-between relative z-10">
-                      <div className="flex items-center gap-2">
-                        <div className="w-8 h-8 rounded-lg bg-blue-100 text-blue-600 flex items-center justify-center">
-                          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" /><polyline points="17 21 17 13 7 13 7 21" /><polyline points="7 3 7 8 15 8" /></svg>
-                        </div>
-                        <Label className="text-sm font-bold text-slate-700">บันทึกแผนของคุณ</Label>
-                      </div>
-                      {saveMessage && <span className="text-[10px] font-bold text-emerald-600 bg-emerald-50 px-2 py-1 rounded-full">{saveMessage}</span>}
-                    </div>
-
-                    <div className="space-y-1 relative z-10">
-                      <Label className="text-[11px] font-semibold text-slate-500">ชื่อแผน (Profile Name)</Label>
-                      <Input className="h-10 text-sm bg-slate-50/50 focus:bg-white transition-all" value={form.planName} onChange={handleChange("planName")} placeholder="ตั้งชื่อแผนของคุณ..." />
-                    </div>
-
-                    <Button className="w-full h-10 text-sm font-bold bg-slate-800 hover:bg-slate-900 text-white relative z-10" type="button" onClick={handleSavePlan}>
-                      {planButtonLabel}
-                    </Button>
-
-                    <div className="flex items-center gap-1.5 justify-center pt-1 text-[10px] text-slate-400 relative z-10">
-                      <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /></svg>
-                      <span>ข้อมูลถูกเก็บรักษาอย่างปลอดภัยในเบราว์เซอร์ของคุณ</span>
-                    </div>
-                  </div>
+                {/* Footer */}
+                <div className="flex items-center justify-between pt-8 mt-8 border-t border-slate-100">
+                  {inputStep > 1 ? (<button onClick={() => setInputStep(s => s - 1)} className="premium-button-secondary">ย้อนกลับ</button>) : <div></div>}
+                  {inputStep < 3 ? (<button onClick={() => setInputStep(s => s + 1)} className="premium-button-primary">ถัดไป</button>) : (<button onClick={() => { handleSavePlan(); setShowResult(true); }} className="h-12 px-8 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-semibold shadow-lg shadow-emerald-600/20 transition-all duration-300 flex items-center gap-2 hover:scale-[1.02]">คำนวณแผน</button>)}
                 </div>
               </div>
-            )}
-          </div>
-
-          {/* Wizard Footer */}
-          {/* Wizard Footer */}
-          <div className="p-4 border-t border-border bg-white/80 backdrop-blur-sm flex justify-between shrink-0 sticky bottom-0 w-full z-30">
-            {/* Back Button (Only show if step > 1) */}
-            <div>
-              {inputStep > 1 && (
-                <Button
-                  variant="outline"
-                  onClick={() => setInputStep(prev => Math.max(1, prev - 1))}
-                  className="w-24 rounded-full border-slate-300 hover:bg-slate-50"
-                  tabIndex={-1}
-                >
-                  ย้อนกลับ
-                </Button>
-              )}
             </div>
-
-            {inputStep < 3 ? (
-              <Button
-                onClick={() => setInputStep(prev => Math.min(3, prev + 1))}
-                className="w-24 rounded-full bg-blue-600 hover:bg-blue-700 text-white shadow-md shadow-blue-200"
-              >
-                ถัดไป
-              </Button>
-            ) : (
-              <Button
-                onClick={() => setShowResult(true)}
-                className="w-36 rounded-full bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white shadow-lg shadow-emerald-200 transition-all hover:scale-105 active:scale-95 ring-2 ring-white"
-              >
-                <span className="mr-2 font-bold">คำนวณแผน</span>
-                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14" /><path d="m12 5 7 7-7 7" /></svg>
-              </Button>
-            )}
           </div>
-        </aside>
+        </div>
+
+
 
         {/* RIGHT PANEL: RESULTS */}
         <main className={`flex-1 min-w-0 overflow-y-auto bg-muted/20 text-foreground relative scrollbar-thin scrollbar-thumb-border scrollbar-track-transparent ${!showResult ? "hidden" : "block animate-in fade-in zoom-in-95 duration-700"}`}>
@@ -3232,630 +1783,495 @@ export default function HomePage() {
                 </div>
               </div>
 
-              <Card className="shadow-xl border-border/50 bg-card ring-1 ring-black/5 print:hidden overflow-hidden backdrop-blur-sm">
-                <CardContent className="space-y-8 p-8">
-                  {/* Family Summary Overview (if multiple members) */}
-                  {familyMembers.length > 1 && (
-                    <div className="rounded-2xl bg-gradient-to-r from-slate-50 to-white/50 border border-slate-200 p-5 mb-8">
-                      <div className="flex flex-col md:flex-row items-center justify-between gap-4">
-                        <div className="flex items-center gap-4">
-                          <div className="bg-white p-3 rounded-xl shadow-sm border border-slate-100 text-slate-600">
-                            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></svg>
-                          </div>
-                          <div>
-                            <h3 className="text-lg font-bold text-slate-800">ภาพรวมครอบครัว ({familyMembers.length} คน)</h3>
-                            <p className="text-xs text-slate-500">สถานะการเงินรวมของสมาชิกทั้งหมด</p>
-                          </div>
-                        </div>
-
-                        <div className="flex items-center gap-6">
-                          <div className="text-right">
-                            <p className="text-[10px] text-slate-500 font-medium uppercase tracking-wide">เป้าหมายรวม</p>
-                            <p className="text-lg font-bold text-slate-800">฿{formatNumber(getFamilySummary().totalTarget)}</p>
-                          </div>
-                          <div className="h-8 w-px bg-slate-200"></div>
-                          <div className="text-right">
-                            <p className="text-[10px] text-slate-500 font-medium uppercase tracking-wide">คาดการณ์รวม</p>
-                            <p className="text-lg font-bold text-blue-600">฿{formatNumber(getFamilySummary().totalProjected)}</p>
-                          </div>
-                          <div className="h-8 w-px bg-slate-200"></div>
-                          <div className="text-right">
-                            <p className="text-[10px] text-slate-500 font-medium uppercase tracking-wide">สถานะรวม</p>
-                            <p className={`text-lg font-bold ${getFamilySummary().totalGap >= -1 ? 'text-emerald-600' : 'text-rose-600'}`}>
-                              {getFamilySummary().totalGap >= -1 ? "เพียงพอ" : "ขาด " + formatNumber(Math.abs(getFamilySummary().totalGap))}
-                            </p>
-                          </div>
-                        </div>
-
-                        <Button variant="outline" size="sm" onClick={() => setShowFamilySummaryModal(true)}>ดูรายละเอียด</Button>
-                      </div>
-                    </div>
-                  )}
-                  {/* --- TOP SUMMARY SECTION --- */}
-                  <div className="bg-white rounded-[32px] p-8 shadow-[0_20px_50px_-10px_rgba(0,0,0,0.05)] border border-slate-100 relative overflow-hidden mb-8 group">
-                    {/* Decorative Background */}
-                    <div className="absolute top-0 right-0 w-[400px] h-[400px] bg-gradient-to-br from-blue-50/50 to-indigo-50/50 rounded-full blur-3xl -mr-32 -mt-32 pointer-events-none group-hover:scale-110 transition-transform duration-1000"></div>
-
-                    <div className="relative z-10 flex flex-col xl:flex-row items-center gap-10">
-                      {/* Avatar/Illustration */}
-                      <div className="shrink-0 relative">
-                        <div className="w-40 h-40 rounded-full bg-white p-2 shadow-xl shadow-slate-200/50 ring-4 ring-white relative z-10">
-                          <div className="w-full h-full rounded-full overflow-hidden bg-slate-50 relative">
-                            <Image src={heroImageSrc} alt="User Avatar" fill className="object-cover" />
-                          </div>
-                          <div className={`absolute bottom-2 right-2 w-8 h-8 rounded-full border-4 border-white flex items-center justify-center ${result.status === 'enough' ? 'bg-emerald-500' : 'bg-rose-500'}`}>
-                            {result.status === 'enough' ? (
-                              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" className="text-white"><polyline points="20 6 9 17 4 12" /></svg>
-                            ) : (
-                              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" className="text-white"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
-                            )}
-                          </div>
-                        </div>
-                        {/* Decorative Rings */}
-                        <div className="absolute inset-0 rounded-full border border-blue-100 scale-125 opacity-50 animate-pulse"></div>
-                        <div className="absolute inset-0 rounded-full border border-indigo-50 scale-150 opacity-30"></div>
-                      </div>
-
-                      {/* Text Content */}
-                      <div className="text-center xl:text-left space-y-4 max-w-2xl">
-                        <div>
-                          <h2 className="text-3xl font-bold text-slate-900 tracking-tight mb-2">ภาพรวมอนาคตของคุณ</h2>
-                          <p className="text-slate-500 leading-relaxed text-lg">
-                            จากการคำนวณข้อมูลปัจจุบัน คุณจะมีเงินใช้จ่ายหลังเกษียณประมาณ <span className="text-slate-900 font-bold bg-slate-100 px-2 py-0.5 rounded-lg">฿{formatNumber(result.projectedFund)}</span> ซึ่ง
-                            {result.status === 'enough' ? (
-                              <span className="text-emerald-600 font-bold mx-1"> เพียงพอ </span>
-                            ) : (
-                              <span className="text-rose-500 font-bold mx-1"> ไม่เพียงพอ </span>
-                            )}
-                            ต่อความต้องการที่ <span className="text-blue-600 font-bold bg-blue-50 px-2 py-0.5 rounded-lg mx-1">฿{formatNumber(result.targetFund)}</span>
-                          </p>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* 4 Stats Cards */}
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mt-10 relative z-10">
-
-                      {/* Card 1: Projected Fund */}
-                      <div className="bg-white rounded-2xl border border-slate-100 p-5 shadow-sm hover:shadow-md transition-all group/card relative overflow-hidden">
-                        <div className="absolute top-0 right-0 w-24 h-24 bg-blue-50 rounded-bl-full -mr-4 -mt-4 transition-transform group-hover/card:scale-110"></div>
-                        <div className="relative z-10">
-                          <div className="w-10 h-10 rounded-xl bg-blue-100 text-blue-600 flex items-center justify-center mb-3">
-                            <TargetIcon className="w-5 h-5" />
-                          </div>
-                          <div className="flex justify-between items-start mb-1">
-                            <p className="text-xs font-bold text-slate-400 uppercase tracking-wider">เงินออมที่มีตอนเกษียณ</p>
-                            <button onClick={() => setShowProjectedModal(true)} className="text-slate-300 hover:text-blue-600 transition-colors" title="ดูที่มาการคำนวณ">
-                              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><path d="M12 16v-4" /><path d="M12 8h.01" /></svg>
-                            </button>
-                          </div>
-                          <h3 className="text-2xl font-bold text-slate-900 mb-1">฿{formatNumber(result.projectedFund)}</h3>
-                          <div className="flex items-center gap-1.5">
-                            <span className="bg-emerald-100 text-emerald-700 text-[10px] font-bold px-2 py-0.5 rounded-full">+4.5% ต่อปี</span>
-                            <span className="text-[10px] text-slate-400">ผลตอบแทน</span>
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Card 2: Target Fund */}
-                      <div className="bg-white rounded-2xl border border-slate-100 p-5 shadow-sm hover:shadow-md transition-all group/card relative overflow-hidden">
-                        <div className="absolute top-0 right-0 w-24 h-24 bg-teal-50 rounded-bl-full -mr-4 -mt-4 transition-transform group-hover/card:scale-110"></div>
-                        <div className="relative z-10">
-                          <div className="w-10 h-10 rounded-xl bg-teal-100 text-teal-600 flex items-center justify-center mb-3">
-                            <span className="font-serif font-bold text-lg">$</span>
-                          </div>
-                          <div className="flex justify-between items-start mb-1">
-                            <p className="text-xs font-bold text-slate-400 uppercase tracking-wider">เงินที่ต้องมี (เป้าหมาย)</p>
-                            <button onClick={() => setShowTargetModal(true)} className="text-slate-300 hover:text-teal-600 transition-colors" title="ดูที่มาการคำนวณ">
-                              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><path d="M12 16v-4" /><path d="M12 8h.01" /></svg>
-                            </button>
-                          </div>
-                          <h3 className="text-2xl font-bold text-slate-900 mb-1">฿{formatNumber(result.targetFund)}</h3>
-                          <div className="flex items-center gap-1.5">
-                            <span className="bg-teal-100 text-teal-700 text-[10px] font-bold px-2 py-0.5 rounded-full">ใช้จ่าย {result.yearsInRetirement} ปี</span>
-                            <span className="text-[10px] text-slate-400">หลังเกษียณ</span>
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Card 3: Monthly Expense */}
-                      <div className="bg-white rounded-2xl border border-slate-100 p-5 shadow-sm hover:shadow-md transition-all group/card relative overflow-hidden">
-                        <div className="absolute top-0 right-0 w-24 h-24 bg-purple-50 rounded-bl-full -mr-4 -mt-4 transition-transform group-hover/card:scale-110"></div>
-                        <div className="relative z-10">
-                          <div className="w-10 h-10 rounded-xl bg-purple-100 text-purple-600 flex items-center justify-center mb-3">
-                            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect width="18" height="18" x="3" y="4" rx="2" ry="2" /><line x1="16" x2="16" y1="2" y2="6" /><line x1="8" x2="8" y1="2" y2="6" /><line x1="3" x2="21" y1="10" y2="10" /></svg>
-                          </div>
-                          <div className="flex justify-between items-start mb-1">
-                            <p className="text-xs font-bold text-slate-400 uppercase tracking-wider">ค่าใช้จ่าย/เดือน (อนาคต)</p>
-                            <button onClick={() => setShowExpenseModal(true)} className="text-slate-300 hover:text-purple-600 transition-colors" title="ดูที่มาการคำนวณ">
-                              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><path d="M12 16v-4" /><path d="M12 8h.01" /></svg>
-                            </button>
-                          </div>
-                          <h3 className="text-2xl font-bold text-slate-900 mb-1">฿{formatNumber(result.fvExpenseMonthly)}</h3>
-                          <div className="flex items-center gap-1.5">
-                            <span className="bg-purple-100 text-purple-700 text-[10px] font-bold px-2 py-0.5 rounded-full">รวมเงินเฟ้อแล้ว</span>
-                            <span className="text-[10px] text-slate-400">ปรับค่าครองชีพ</span>
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Card 4: Status */}
-                      <div className={`rounded-2xl border p-5 shadow-sm hover:shadow-md transition-all group/card relative overflow-hidden ${result.status === 'enough' ? 'bg-emerald-50 border-emerald-100' : 'bg-rose-50 border-rose-100'}`}>
-                        <div className="absolute top-0 right-0 w-24 h-24 bg-white/40 rounded-bl-full -mr-4 -mt-4 transition-transform group-hover/card:scale-110"></div>
-                        <div className="relative z-10">
-                          <div className={`w-10 h-10 rounded-xl flex items-center justify-center mb-3 ${result.status === 'enough' ? 'bg-emerald-200/50 text-emerald-700' : 'bg-rose-200/50 text-rose-700'}`}>
-                            {result.status === 'enough' ? (
-                              <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18" /><polyline points="17 6 23 6 23 12" /></svg>
-                            ) : (
-                              <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="23 18 13.5 8.5 8.5 13.5 1 6" /><polyline points="17 18 23 18 23 12" /></svg>
-                            )}
-                          </div>
-                          <p className={`text-xs font-bold uppercase tracking-wider mb-1 ${result.status === 'enough' ? 'text-emerald-600/70' : 'text-rose-600/70'}`}>สถานะแผน</p>
-                          <h3 className={`text-2xl font-black mb-1 ${result.status === 'enough' ? 'text-emerald-700' : 'text-rose-700'}`}>
-                            {result.status === 'enough' ? 'เพียงพอ' : 'ต้องปรับปรุง'}
-                          </h3>
-                          <div className="flex items-center gap-1.5">
-                            <p className={`text-[10px] font-medium leading-tight ${result.status === 'enough' ? 'text-emerald-600' : 'text-rose-600'}`}>
-                              {result.status === 'enough' ? 'ยินดีด้วย! แผนของคุณยอดเยี่ยม' : `ขาดอีก ฿${formatNumber(Math.abs(result.gap))}`}
-                            </p>
-                          </div>
-                        </div>
-                      </div>
-
-                    </div>
+              {/* [SECTION 1] DASHBOARD HEADER & HERO */}
+              <div className="space-y-10 print:hidden font-sans">
+                {/* Header */}
+                <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 px-2">
+                  <div className="space-y-2">
+                    <h1 className="text-4xl lg:text-5xl font-extrabold text-slate-900 tracking-tight">สรุปผลลัพธ์ทางการเงิน</h1>
+                    <p className="text-slate-500 text-lg font-medium">ภาพรวมอนาคตของคุณแบบเจาะลึก</p>
                   </div>
-                </CardContent>
-              </Card>
-
-              {/* Graph card */}
-              <Card className="shadow-xl border border-border/50 bg-card print:shadow-none print:border-none print:w-full max-w-full break-inside-avoid rounded-3xl">
-                <CardHeader className="flex flex-row items-center justify-between pb-4 print:hidden border-b border-border/40">
                   <div className="flex items-center gap-3">
-                    <div className="w-1.5 h-6 bg-primary rounded-full shadow-[0_0_10px_rgba(41,112,255,0.5)]"></div>
-                    <CardTitle className="text-lg font-bold text-foreground tracking-tight">กราฟการเงินออมสะสม</CardTitle>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Button variant="outline" className="h-8 px-3 text-[10px] border-border text-muted-foreground hover:bg-secondary hover:text-foreground rounded-lg" onClick={handleSavePlan}>
-                      บันทึกข้อมูล
+                    <Button variant="outline" onClick={handlePrint} className="h-11 rounded-full px-6 border-slate-200 hover:bg-slate-50 text-slate-700 font-medium">
+                      พิมพ์รายงาน
                     </Button>
-                    <Button variant="outline" className="h-8 px-3 text-[10px] border-border text-muted-foreground hover:bg-secondary hover:text-foreground rounded-lg flex items-center gap-1" onClick={handleExportCSV}>
-                      <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" x2="12" y1="15" y2="3" /></svg>
-                      CSV
-                    </Button>
-                    <Button variant="outline" className="h-8 px-3 text-[10px] border-border text-muted-foreground hover:bg-secondary hover:text-foreground rounded-lg" onClick={handlePrint}>
-                      Print
+                    <Button onClick={() => setShowResult(false)} className="h-11 rounded-full px-8 bg-slate-900 hover:bg-slate-800 text-white shadow-lg shadow-slate-200 font-medium transition-transform active:scale-95">
+                      ปรับปรุงแผน
                     </Button>
                   </div>
-                </CardHeader>
-                <CardContent className="p-6">
-                  <div className="min-h-[500px] print:min-h-0 print:h-[350px] rounded-2xl border border-border/50 bg-secondary/10 px-4 py-6">
-                    <div className="h-[450px] print:h-[320px]">
-                      <Line
-                        data={projectionChart.data}
-                        options={{
-                          ...projectionChart.options,
-                          scales: {
-                            x: {
-                              ...projectionChart.options.scales?.x,
-                              grid: { color: 'rgba(0, 0, 0, 0.05)' },
-                              ticks: { color: '#64748b' }
-                            },
-                            y: {
-                              ...projectionChart.options.scales?.y,
-                              grid: { color: 'rgba(0, 0, 0, 0.05)' },
-                              ticks: { color: '#64748b' }
-                            }
-                          },
-                          plugins: {
-                            ...projectionChart.options.plugins,
-                            legend: {
-                              labels: { color: '#475569' }
-                            }
-                          }
-                        }}
-                        plugins={[{
-                          id: 'financialFreedomLabel',
-                          afterDraw: (chart) => {
-                            const ctx = chart.ctx;
-                            const datasetIndex = chart.data.datasets.findIndex((d: any) => d.label === 'อิสรภาพทางการเงิน');
-                            if (datasetIndex === -1) return;
+                </div>
 
-                            const meta = chart.getDatasetMeta(datasetIndex);
-                            if (!meta.data || meta.data.length === 0) return;
+                {/* Hero Status Section */}
+                <div className={`relative overflow-hidden rounded-[2.5rem] p-8 lg:p-12 shadow-2xl transition-colors duration-500 ${result.status === 'enough' ? 'bg-[#065f46]' : 'bg-[#1e293b]'}`}>
+                  {/* Background Effects */}
+                  <div className={`absolute top-0 right-0 w-[600px] h-[600px] rounded-full blur-[120px] -mr-20 -mt-20 opacity-30 pointer-events-none mix-blend-screen ${result.status === 'enough' ? 'bg-emerald-400' : 'bg-rose-500'}`}></div>
 
-                            // Draw label at roughly 15% of the width (early in the chart)
-                            const indexToDraw = Math.min(Math.floor(meta.data.length * 0.15), meta.data.length - 1);
-                            const point = meta.data[indexToDraw];
+                  <div className="relative z-10 grid grid-cols-1 xl:grid-cols-2 gap-12 xl:gap-16 items-center">
+                    {/* Left: Main Status Message */}
+                    <div className="space-y-6">
+                      <div className={`inline-flex items-center gap-2.5 px-4 py-2 rounded-full text-sm font-bold uppercase tracking-wider backdrop-blur-md border ${result.status === 'enough' ? 'bg-emerald-500/20 border-emerald-400/30 text-emerald-100' : 'bg-rose-500/20 border-rose-400/30 text-rose-100'}`}>
+                        <span className={`w-2 h-2 rounded-full ${result.status === 'enough' ? 'bg-emerald-400' : 'bg-rose-500'} animate-pulse`}></span>
+                        {result.status === 'enough' ? 'สถานะ: เป็นไปตามแผน' : 'สถานะ: ต้องปรับปรุง'}
+                      </div>
 
-                            if (point) {
-                              ctx.save();
-                              ctx.font = "bold 16px 'Inter', sans-serif";
-                              ctx.fillStyle = "#2563eb"; // Blue-600
-                              ctx.textAlign = "left";
-                              ctx.textBaseline = "bottom";
-                              ctx.fillText("อิสรภาพทางการเงิน", point.x, point.y - 8);
-                              ctx.restore();
-                            }
-                          }
-                        }]}
-                      />
+                      <div className="space-y-4">
+                        <h2 className="text-4xl lg:text-6xl font-bold text-white leading-tight">
+                          {result.status === 'enough' ? 'แผนการเงินมั่นคง' : 'เงินออมยังไม่พอ'}
+                          <span className={`block text-2xl lg:text-3xl mt-2 font-medium ${result.status === 'enough' ? 'text-emerald-100' : 'text-rose-100'}`}>
+                            {result.status === 'enough' ? 'พร้อมเกษียณอย่างสบาย' : 'ต้องวางแผนอุดรอยรั่ว'}
+                          </span>
+                        </h2>
+                        <p className="text-lg text-white/80 font-normal leading-relaxed max-w-lg">
+                          {result.status === 'enough'
+                            ? "ยินดีด้วย! สินทรัพย์ของคุณเพียงพอสำหรับใช้จ่ายตามไลฟ์สไตล์ที่หวังไว้ตลอดช่วงเกษียณ"
+                            : `คุณมีส่วนต่างที่ต้องเตรียมเพิ่มอีก ${formatNumber(Math.abs(result.gap))} บาท เพื่อให้ครอบคลุมค่าใช้จ่ายทั้งหมด`}
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Right: Stats Card - Stacked Layout for Clarity */}
+                    <div className="bg-white/10 backdrop-blur-xl rounded-[2rem] p-8 border border-white/10 shadow-inner">
+                      <div className="space-y-6">
+                        {/* Row 1: Projected */}
+                        <div className="flex flex-col gap-1">
+                          <span className="text-sm font-bold text-white/60 uppercase tracking-widest">เงินออมที่คาดว่าจะมี (Projected)</span>
+                          <span className="text-4xl lg:text-5xl font-bold text-white tracking-tight break-all font-mono">
+                            ฿{formatNumber2(result.projectedFund, 0)}
+                          </span>
+                        </div>
+
+                        {/* Row 2: Target */}
+                        <div className="flex flex-col gap-1 pb-6 border-b border-white/10">
+                          <span className="text-sm font-bold text-white/60 uppercase tracking-widest">เป้าหมายที่ต้องมี (Target)</span>
+                          <span className="text-4xl lg:text-5xl font-bold text-white/50 tracking-tight break-all font-mono">
+                            ฿{formatNumber2(result.targetFund, 0)}
+                          </span>
+                        </div>
+
+
+                      </div>
                     </div>
                   </div>
-                  <div className="mt-4 flex items-center justify-between text-xs text-slate-600 print:hidden">
-                    <div className="flex gap-4">
-                      <div className="flex items-center gap-2">
-                        <input
-                          type="checkbox"
-                          id="chkSumAssured"
-                          className="h-5 w-5 rounded border-slate-300 text-orange-500 focus:ring-orange-500 accent-orange-500"
-                          checked={showSumAssured}
-                          onChange={(e) => setShowSumAssured(e.target.checked)}
-                        />
-                        <label htmlFor="chkSumAssured" className="select-none text-base text-slate-600">แสดงทุนประกัน</label>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <input
-                          type="checkbox"
-                          id="chkActualSavings"
-                          className="h-5 w-5 rounded border-slate-300 text-blue-600 focus:ring-blue-600 accent-blue-600"
-                          checked={showActualSavings}
-                          onChange={(e) => setShowActualSavings(e.target.checked)}
-                        />
-                        <label htmlFor="chkActualSavings" className="select-none text-base text-slate-600">แสดงเงินที่เก็บได้จริง</label>
-                      </div>
-                    </div>
+                </div>
 
-                    <div className="flex items-center gap-2">
-                      <span className="h-4 w-4 bg-emerald-100 border border-emerald-200 block"></span>
-                      <span className="text-base text-slate-600">Monte Carlo Simulation P5-P95</span>
+                {/* Key Metrics Grid - Balanced Size */}
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 px-2">
+                  <div className={`p-6 rounded-[1.5rem] border border-slate-200 shadow-sm hover:shadow-md transition-all bg-white`}>
+                    <div className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">ส่วนต่าง (Gap)</div>
+                    <div className={`text-3xl font-bold tracking-tight mb-2 ${result.gap >= 0 ? "text-emerald-600" : "text-rose-600"}`}>
+                      {formatNumber2(Math.abs(result.gap), 0)}
+                      {result.gap < 0 && <span className="text-xl ml-1">-</span>}
+                    </div>
+                    <div className="flex items-center justify-between mt-4">
+                      <span className="text-xs font-medium text-slate-500">บาท</span>
+                      <span className="text-[10px] bg-slate-100 px-2 py-1 rounded-md text-slate-500 font-bold">{result.gap >= 0 ? "เงินเหลือใช้" : "ขาดอีก"}</span>
                     </div>
                   </div>
 
-                </CardContent>
-              </Card>
-
-              {/* Portfolio & Monte Carlo */}
-              <div className="grid gap-6 grid-cols-1 lg:grid-cols-2 print:hidden">
-                <Card className="shadow-lg border border-border/50 bg-card rounded-3xl">
-                  <CardHeader className="pb-4 border-b border-border/40"><CardTitle className="text-base font-bold text-foreground">คำแนะนำการจัดพอร์ต (แบบคร่าวๆ)</CardTitle></CardHeader>
-                  <CardContent className="space-y-6 pt-6">
-                    <p className="text-xs text-muted-foreground">ตามกฎง่ายๆ: equity% ≈ 100 - อายุ</p>
-
-                    <div className="grid grid-cols-3 gap-4">
-                      {/* Equity */}
-                      <div className="rounded-2xl bg-secondary/30 p-4 flex flex-col items-center justify-center space-y-2 border border-border/50 hover:bg-secondary/50 transition-colors">
-                        <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">หุ้น</span>
-                        <span className="text-3xl font-black text-foreground">{100 - inputs.currentAge}%</span>
-                      </div>
-
-                      {/* Bond */}
-                      <div className="rounded-2xl bg-secondary/30 p-4 flex flex-col items-center justify-center space-y-2 border border-border/50 hover:bg-secondary/50 transition-colors">
-                        <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">ตราสารหนี้</span>
-                        <span className="text-3xl font-black text-foreground">{Math.floor((inputs.currentAge) * 0.8)}%</span>
-                      </div>
-
-                      {/* Cash */}
-                      <div className="rounded-2xl bg-secondary/30 p-4 flex flex-col items-center justify-center space-y-2 border border-border/50 hover:bg-secondary/50 transition-colors">
-                        <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">เงินสด/ทอง</span>
-                        <span className="text-3xl font-black text-foreground">{inputs.currentAge - Math.floor((inputs.currentAge) * 0.8)}%</span>
-                      </div>
+                  <div className={`p-6 rounded-[1.5rem] border border-slate-200 shadow-sm hover:shadow-md transition-all bg-white`}>
+                    <div className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">รายจ่ายเกษียณ (FV)</div>
+                    <div className={`text-3xl font-bold tracking-tight mb-2 text-slate-900`}>
+                      {formatNumber2(Math.abs(result.fvExpenseMonthly), 0)}
                     </div>
+                    <div className="flex items-center justify-between mt-4">
+                      <span className="text-xs font-medium text-slate-500">บาท/เดือน</span>
+                      <span className="text-[10px] bg-slate-100 px-2 py-1 rounded-md text-slate-500 font-bold">เงินเฟ้อ {form.inflation}%</span>
+                    </div>
+                  </div>
 
-                    <p className="text-[10px] text-muted-foreground/60 leading-relaxed">
-                      หมายเหตุ: เป็นคำแนะนำทั่วไปเท่านั้น ควรปรึกษาที่ปรึกษาทางการเงินสำหรับคำแนะนำเฉพาะบุคคล
-                    </p>
-                  </CardContent>
-                </Card>
-
-                <Card className="shadow-lg border border-border/50 bg-card rounded-3xl">
-                  <CardHeader className="pb-4 border-b border-border/40"><CardTitle className="text-base font-bold text-foreground">Monte Carlo Simulation</CardTitle></CardHeader>
-                  <CardContent className="space-y-4 pt-6">
-                    <p className="text-xs font-medium text-destructive">การจำลอง 5 ครั้ง ที่ความผันผวน 6%</p>
-
-                    <div>
-                      <div className="flex items-center gap-3 mb-4">
-                        <div className="text-2xl font-black text-foreground">ความน่าจะเป็นเงินพอ: <span className="text-primary">{formatNumber2(mcResult.probability * 100, 0)}%</span></div>
-                        <button onClick={() => setShowMonteCarloDetails(true)} className="text-muted-foreground hover:text-foreground transition-colors">
-                          <InfoIcon className="w-5 h-5" />
-                        </button>
-                      </div>
-                      <div className="text-xs text-muted-foreground mb-4">มัธยฐานผลลัพธ์: <span className="font-bold text-foreground">฿{formatNumber(mcResult.p50)}</span></div>
-
-                      <div className="flex gap-2 mt-4">
-                        <span className="inline-flex items-center rounded-lg bg-primary/10 px-3 py-1 text-[10px] font-bold text-primary ring-1 ring-inset ring-primary/20">
-                          Premium Plan
-                        </span>
-                        <span className="inline-flex items-center rounded-lg bg-chart-4/10 px-3 py-1 text-[10px] font-bold text-chart-4 ring-1 ring-inset ring-chart-4/20">
-                          Pro Plan
-                        </span>
-                      </div>
-
-                      <p className="text-[10px] text-muted-foreground/60 leading-relaxed mt-4">
-                        ลดความคลาดเคลื่อนมากขึ้นด้วยจำลองกว่า 1,000 ครั้ง
-                        <br />
-                        ปรับความผันผวนผลตอบแทนตอบแทนได้
+                  {/* Plan Status Card (New) */}
+                  < div className={`p-6 rounded-[1.5rem] border border-slate-200 shadow-sm hover:shadow-md transition-all bg-white relative overflow-hidden pl-8`}>
+                    <div className={`absolute left-0 top-0 bottom-0 w-2 ${result.status === 'enough' ? 'bg-emerald-500' : 'bg-rose-500'}`}></div>
+                    <div className="flex justify-between items-start mb-2">
+                      <div className="text-xs font-bold text-slate-900 uppercase tracking-wider">สถานะแผน</div>
+                      {result.status === 'enough' ? (
+                        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="text-emerald-500"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18" /><polyline points="17 6 23 6 23 12" /></svg>
+                      ) : (
+                        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="text-rose-500"><polyline points="23 18 13.5 8.5 8.5 13.5 1 6" /><polyline points="17 18 23 18 23 12" /></svg>
+                      )}
+                    </div>
+                    <div className={`text-3xl font-bold tracking-tight mb-2 ${result.status === 'enough' ? 'text-emerald-600' : 'text-rose-600'}`}>
+                      {result.status === 'enough' ? 'เพียงพอ' : 'ปรับปรุง'}
+                    </div>
+                    <div className="space-y-1">
+                      <p className="text-xs text-slate-500">{result.status === 'enough' ? 'แผนการออมเพียงพอสำหรับเกษียณ' : 'แผนการออมยังไม่ครอบคลุมเป้าหมาย'}</p>
+                      <p className={`text-xs font-bold ${result.status === 'enough' ? 'text-emerald-500' : 'text-rose-500'}`}>
+                        {result.status === 'enough' ? 'อิสรภาพทางการเงิน' : 'เสี่ยงขาดสภาพคล่อง'}
                       </p>
-
-
                     </div>
-                  </CardContent>
-                </Card>
+                  </div>
+
+                  <div className={`p-6 rounded-[1.5rem] border border-slate-200 shadow-sm hover:shadow-md transition-all bg-white`}>
+                    <div className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">เงินตั้งต้น</div>
+                    <div className={`text-3xl font-bold tracking-tight mb-2 text-slate-700`}>
+                      {formatNumber2(Math.abs(parseInputValue(form.currentSavings)), 0)}
+                    </div>
+                    <div className="flex items-center justify-between mt-4">
+                      <span className="text-xs font-medium text-slate-500">บาท</span>
+                      <span className="text-[10px] bg-slate-100 px-2 py-1 rounded-md text-slate-500 font-bold">ปัจจุบัน</span>
+                    </div>
+                  </div>
+                </div>
               </div>
 
-              {/* Family Summary Overview Card (Shows ONLY if more than 1 member) */}
-              {familyMembers.length > 1 && (
-                <div className="mt-4">
-                  <Card className="shadow-lg border-0 bg-white ring-1 ring-slate-200/50 break-inside-avoid print:shadow-none print:border print:ring-0">
-                    <CardHeader className="pb-4 border-b border-slate-100">
-                      <div className="flex items-center gap-3">
-                        <div className="p-2.5 bg-indigo-600 rounded-xl shadow-md shadow-indigo-200 text-white">
-                          <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></svg>
-                        </div>
-                        <div>
-                          <CardTitle className="text-lg text-slate-800">สรุปแผนครอบครัว (Family Plan Summary)</CardTitle>
-                          <div className="text-xs text-slate-500 mt-0.5">ภาพรวมสถานะการเงินของสมาชิกทั้งหมด {familyMembers.length} คน</div>
-                        </div>
+              {/* [SECTION 2] WEALTH TRAJECTORY */}
+              <div className="space-y-6">
+                <div className="bg-white rounded-[2rem] p-6 lg:p-10 shadow-sm border border-slate-100 relative overflow-hidden">
+                  <h3 className="text-lg font-bold text-slate-700 mb-8 pl-2">เปรียบเทียบการเติบโตของทรัพย์สิน vs เป้าหมายที่ต้องมีในแต่ละปี</h3>
+
+                  <div className="h-[450px] w-full relative z-10">
+                    <Line data={{
+                      ...projectionChart.data,
+                      datasets: projectionChart.data.datasets.map(d => ({
+                        ...d,
+                        pointRadius: 0,
+                        pointHoverRadius: 6,
+                        pointHoverBorderWidth: 4,
+                      }))
+                    }} options={{
+                      ...projectionChart.options,
+                      maintainAspectRatio: false,
+                      layout: { padding: { top: 20, bottom: 0, left: 10, right: 10 } },
+                      scales: {
+                        x: { ...projectionChart.options.scales?.x, grid: { display: false }, ticks: { font: { size: 11, family: 'Inter' }, color: '#94a3b8', maxRotation: 0, autoSkip: true, maxTicksLimit: 12 } },
+                        y: { ...projectionChart.options.scales?.y, grid: { color: '#f8fafc', borderDash: [4, 4], drawBorder: false }, border: { display: false }, ticks: { font: { size: 11, family: 'Inter' }, color: '#94a3b8', padding: 10 } }
+                      },
+                      plugins: {
+                        legend: { display: false },
+                        tooltip: {
+                          backgroundColor: '#ffffff',
+                          titleColor: '#0f172a',
+                          bodyColor: '#334155',
+                          borderColor: '#e2e8f0',
+                          borderWidth: 1,
+                          padding: 12,
+                          titleFont: { size: 14, weight: 'bold' },
+                          bodyFont: { size: 13 },
+                          cornerRadius: 8,
+                          displayColors: true,
+                          boxPadding: 4,
+                          usePointStyle: true,
+                          shadowOffsetX: 0,
+                          shadowOffsetY: 4,
+                          shadowBlur: 10,
+                          shadowColor: 'rgba(0,0,0,0.1)'
+                        }
+                      }
+                    }} />
+                  </div>
+
+                  {/* Custom Legend */}
+                  <div className="mt-4 flex flex-wrap items-center justify-center gap-6 pt-4 relative">
+                    <div className="flex items-center gap-2 text-xs font-bold text-slate-600 cursor-default">
+                      <span className="w-3 h-3 rounded-full bg-[#0F9D58]"></span> เงินออม
+                    </div>
+                    <div className="flex items-center gap-2 text-xs font-bold text-slate-600 cursor-default">
+                      <span className="w-3 h-3 rounded-full bg-blue-500"></span> เป้าหมาย
+                    </div>
+                    <label className="flex items-center gap-2 text-xs font-bold text-slate-500 cursor-pointer hover:text-slate-800 transition-colors select-none">
+                      <div className={`w-4 h-4 rounded border flex items-center justify-center transition-colors ${showSumAssured ? 'bg-amber-500 border-amber-500' : 'bg-white border-slate-300'}`}>
+                        {showSumAssured && <svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" className="text-white"><polyline points="20 6 9 17 4 12"></polyline></svg>}
                       </div>
-                    </CardHeader>
+                      <input type="checkbox" checked={showSumAssured} onChange={(e) => setShowSumAssured(e.target.checked)} className="hidden" />
+                      <span>รวมทุนประกัน</span>
+                    </label>
+                    <label className="flex items-center gap-2 text-xs font-bold text-slate-500 cursor-pointer hover:text-slate-800 transition-colors select-none">
+                      <div className={`w-4 h-4 rounded border flex items-center justify-center transition-colors ${showActualSavings ? 'bg-blue-700 border-blue-700' : 'bg-white border-slate-300'}`}>
+                        {showActualSavings && <svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" className="text-white"><polyline points="20 6 9 17 4 12"></polyline></svg>}
+                      </div>
+                      <input type="checkbox" checked={showActualSavings} onChange={(e) => setShowActualSavings(e.target.checked)} className="hidden" />
+                      <span>เงินออมจริง</span>
+                    </label>
+                  </div>
+                </div>
+              </div>
 
-                    <CardContent className="pt-6 space-y-8">
+              {/* [SECTION 3] INTELLIGENT ANALYSIS */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 print:hidden">
 
-                      {/* 1. Wealth Overview Section */}
+                {/* Card 3.1: Asset Allocation (Smart Portfolio) */}
+                <div className="bg-white rounded-[3rem] p-10 lg:p-14 border border-slate-100 shadow-xl shadow-slate-200/50 flex flex-col justify-between relative overflow-hidden group hover:shadow-2xl transition-shadow duration-300">
+                  <div className="relative z-10">
+                    <div className="flex items-start justify-between mb-8">
                       <div>
-                        <div className="flex items-center justify-between mb-4">
-                          <h4 className="text-sm font-bold text-slate-700 flex items-center gap-2">
-                            <div className="w-1.5 h-4 bg-indigo-600 rounded-full"></div>
-                            ความมั่งคั่งรวม (Total Wealth)
-                          </h4>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => setShowFamilySummaryModal(true)}
-                            className="h-8 text-xs font-bold text-indigo-600 hover:text-indigo-700 hover:bg-indigo-50 px-3"
-                          >
-                            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="mr-1.5"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" /><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" /></svg>
-                            ดูรายงานเต็ม
-                          </Button>
+
+                        <div className="flex items-center gap-4 mb-2">
+                          <div className="p-3 bg-slate-100 rounded-2xl text-slate-600">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21.21 15.89A10 10 0 1 1 8 2.83" /><path d="M22 12A10 10 0 0 0 12 2v10z" /></svg>
+                          </div>
+                          <h3 className="text-2xl font-bold text-slate-900 leading-tight">คำแนะนำการจัดพอร์ต <br /><span className="text-slate-500 text-lg font-medium">(แบบคร่าวๆ)</span></h3>
+                        </div>
+                        <p className="text-slate-400 text-sm font-medium pl-1">Based on Age: {inputs.currentAge} Years</p>
+                      </div>
+                      <div className="px-3 py-1 bg-slate-50 border border-slate-100 rounded-lg text-[10px] font-bold text-slate-400 uppercase tracking-widest">
+                        RULE OF 100
+                      </div>
+                    </div>
+
+                    <div className="space-y-10">
+                      {/* Equity */}
+                      <div className="space-y-4">
+                        <div className="flex justify-between text-xl font-bold">
+                          <span className="text-slate-700 flex items-center gap-3"><span className="w-3 h-3 rounded-full bg-indigo-500"></span> หุ้น / กองทุนหุ้น (Equity)</span>
+                          <span className="text-indigo-600">{100 - inputs.currentAge}%</span>
+                        </div>
+                        <div className="h-6 w-full bg-slate-100 rounded-full overflow-hidden p-1.5">
+                          <div className="h-full bg-indigo-500 rounded-full shadow-sm" style={{ width: `${100 - inputs.currentAge}%` }}></div>
+                        </div>
+                        <p className="text-sm text-slate-400 pl-6">สินทรัพย์เสี่ยงสูง ผลตอบแทนสูงในระยะยาว</p>
+                      </div>
+
+                      {/* Fixed Income & Cash */}
+                      <div className="grid grid-cols-2 gap-10">
+                        <div className="space-y-4">
+                          <div className="flex justify-between text-lg font-bold">
+                            <span className="text-slate-600 flex items-center gap-3"><span className="w-3 h-3 rounded-full bg-emerald-500"></span> ตราสารหนี้</span>
+                            <span className="text-emerald-600">{Math.floor((inputs.currentAge) * 0.8)}%</span>
+                          </div>
+                          <div className="h-4 w-full bg-slate-100 rounded-full overflow-hidden">
+                            <div className="h-full bg-emerald-500 rounded-full" style={{ width: `${Math.floor((inputs.currentAge) * 0.8)}%` }}></div>
+                          </div>
+                        </div>
+                        <div className="space-y-4">
+                          <div className="flex justify-between text-lg font-bold">
+                            <span className="text-slate-600 flex items-center gap-3"><span className="w-3 h-3 rounded-full bg-amber-400"></span> เงินสด/ทอง</span>
+                            <span className="text-amber-500">{inputs.currentAge - Math.floor((inputs.currentAge) * 0.8)}%</span>
+                          </div>
+                          <div className="h-4 w-full bg-slate-100 rounded-full overflow-hidden">
+                            <div className="h-full bg-amber-400 rounded-full" style={{ width: `${inputs.currentAge - Math.floor((inputs.currentAge) * 0.8)}%` }}></div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="mt-12 pt-8 border-t border-slate-50 relative z-10">
+                    <p className="text-sm text-slate-400 text-center leading-relaxed font-medium">
+                      หมายเหตุ: เป็นคำแนะนำทั่วไปเท่านั้น ควรปรึกษาที่ปรึกษาทางการเงินสำหรับคำแนะนำเฉพาะบุคคล
+                    </p>
+                  </div>
+                </div>
+
+                {/* Card 3.2: Monte Carlo (Confidence) */}
+                <div className="bg-[#0f172a] rounded-[3rem] p-10 lg:p-14 border border-slate-800 shadow-2xl flex flex-col justify-between group relative overflow-hidden text-white">
+                  {/* Background decoration */}
+                  <div className="absolute top-0 right-0 w-96 h-96 bg-blue-600 rounded-full blur-[120px] -mr-24 -mt-24 opacity-20 pointer-events-none group-hover:opacity-30 transition-opacity duration-700"></div>
+
+                  <div className="relative z-10">
+                    <div className="flex items-start justify-between mb-8">
+                      <div>
+                        <div className="flex items-center gap-4 mb-3">
+                          <div className="p-3 bg-white/10 rounded-2xl text-blue-300">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2a10 10 0 1 0 10 10 4 4 0 0 1-5-5 4 4 0 0 1-5-5" /><path d="M8.5 8.5v.01" /><path d="M16 15.5v.01" /><path d="M12 12v.01" /><path d="M8.5 15.5v.01" /><path d="M15.5 8.5v.01" /></svg>
+                          </div>
+                          <h3 className="text-3xl font-bold text-white">Monte Carlo Simulation</h3>
+                        </div>
+                        <p className="text-rose-400 text-lg font-medium pl-2">การจำลอง 5 ครั้ง ที่ความผันผวน 6%</p>
+                      </div>
+                      <button onClick={() => setShowMonteCarloDetails(true)} className="w-10 h-10 flex items-center justify-center bg-white/5 hover:bg-white/20 rounded-full transition-colors text-slate-400 hover:text-white">
+                        <InfoIcon className="w-6 h-6" />
+                      </button>
+                    </div>
+
+                    <div className="flex flex-col items-center justify-center py-6">
+                      <div className="relative w-64 h-64">
+                        {/* Circle Background */}
+                        <div className="absolute inset-0">
+                          <svg className="w-full h-full transform -rotate-90" viewBox="0 0 160 160">
+                            <circle cx="80" cy="80" r="70" stroke="#1e293b" strokeWidth="16" fill="transparent" />
+                            <circle cx="80" cy="80" r="70" stroke="#f43f5e" strokeWidth="16" fill="transparent"
+                              strokeDasharray={440}
+                              strokeDashoffset={440 - (440 * mcResult.probability)}
+                              strokeLinecap="round"
+                              className="transition-all duration-1000 ease-out"
+                            />
+                          </svg>
                         </div>
 
-                        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                          {/* Projected */}
-                          <div className="relative rounded-2xl border border-indigo-50 bg-indigo-50/30 p-5 shadow-sm transition-all hover:shadow-md hover:border-indigo-100 group/tooltip">
-                            <div className="absolute inset-0 overflow-hidden rounded-2xl">
-                              <div className="absolute top-0 right-0 p-4 opacity-[0.05]">
-                                <svg xmlns="http://www.w3.org/2000/svg" width="80" height="80" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2v20" /><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" /></svg>
-                              </div>
-                            </div>
+                        <div className="absolute inset-0 flex flex-col items-center justify-center">
+                          <span className="text-6xl font-bold tracking-tighter text-white">{formatNumber2(mcResult.probability * 100, 0)}%</span>
+                          <span className="text-sm uppercase font-bold tracking-widest text-slate-500 mt-2">CHANCE</span>
+                        </div>
+                      </div>
 
-                            <div className="flex items-center gap-1.5 mb-2 relative z-10">
-                              <div className="text-xs font-bold text-indigo-900/70 uppercase tracking-wide">เงินที่จะมี (Projected)</div>
-                              <div className="cursor-help text-indigo-300 hover:text-indigo-500 transition-colors">
-                                <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><path d="M12 16v-4" /><path d="M12 8h.01" /></svg>
-                              </div>
+                      <div className="text-center mt-8 space-y-2">
+                        <h4 className="text-3xl font-bold text-white">ความน่าจะเป็นเงินพอ: {formatNumber2(mcResult.probability * 100, 0)}%</h4>
+                        <div className="text-lg text-slate-400 font-medium">
+                          มิดเดียนผลลัพธ์: <span className="text-emerald-400 font-mono">฿{formatNumber(mcResult.p50)}</span>
+                        </div>
+                      </div>
 
-                              {/* Simplified Tooltip (Above) */}
-                              <div className="hidden group-hover/tooltip:block absolute bottom-full left-0 mb-2 z-[100] w-64 p-4 bg-white/95 backdrop-blur-sm text-slate-700 text-xs shadow-xl border border-indigo-100 rounded-xl animate-in fade-in zoom-in-95 duration-200 select-none">
-                                <p className="leading-relaxed">เงินออมรวมที่คาดว่าจะมีตอนเกษียณ (จากเงินต้นและดอกเบี้ย)</p>
-                                <div className="absolute -bottom-1.5 left-3 w-3 h-3 bg-white border-b border-r border-indigo-100 rotate-45"></div>
-                              </div>
-                            </div>
+                      <div className="mt-8 flex gap-4 justify-center">
+                        <div className="px-5 py-2 rounded-xl bg-white/5 border border-white/10 text-xs font-bold text-slate-400 uppercase tracking-wider hover:bg-white/10 transition-colors">ฟีเจอร์พรีเมียม</div>
+                        <div className="px-5 py-2 rounded-xl bg-white/5 border border-white/10 text-xs font-bold text-slate-400 uppercase tracking-wider hover:bg-white/10 transition-colors">ทดสอบความเครียด</div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
 
-                            <div className="flex items-baseline gap-1 relative z-10">
-                              <span className="text-2xl font-bold text-indigo-600">฿</span>
-                              <span className="text-3xl font-extrabold text-slate-800 tracking-tight">{formatNumber(getFamilySummary().totalProjected)}</span>
-                            </div>
+              </div>
+
+              {/* [SECTION 4] FAMILY ECOSYSTEM / SUMMARY */}
+              {familyMembers.length > 1 && (
+                <div className="bg-slate-50/50 rounded-[3rem] p-8 lg:p-14 border border-slate-100 mt-12 print:shadow-none print:border-0 print:bg-white relative overflow-hidden">
+                  <div className="absolute top-0 left-0 w-full h-[500px] bg-gradient-to-b from-white to-transparent pointer-events-none"></div>
+
+                  <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6 mb-12">
+                    <div className="flex items-center gap-5">
+                      <div className="w-14 h-14 rounded-2xl bg-indigo-600 flex items-center justify-center text-white shadow-lg shadow-indigo-200">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></svg>
+                      </div>
+                      <div>
+                        <h3 className="text-2xl font-bold text-slate-900 tracking-tight">Family Ecosystem</h3>
+                        <p className="text-slate-500 text-sm font-medium">ภาพรวมสถานะการเงินของสมาชิกทั้งหมด {familyMembers.length} คน</p>
+                      </div>
+                    </div>
+
+                    <Button variant="outline" onClick={() => setShowFamilySummaryModal(true)} className="rounded-full px-6 border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-sm font-medium">
+                      ดูรายงานฉบับเต็ม
+                    </Button>
+                  </div>
+
+                  <div className="relative z-10 grid grid-cols-1 xl:grid-cols-12 gap-8">
+                    {/* 4.1 Aggregate Stats (Left Column - 4 cols) */}
+                    <div className="xl:col-span-4 space-y-6">
+                      {/* Total Wealth Card */}
+                      <div className="bg-white p-8 rounded-[2rem] shadow-sm border border-slate-100 flex flex-col justify-between h-auto min-h-[240px] relative overflow-hidden group hover:shadow-md transition-all">
+                        <div>
+                          <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">ความมั่งคั่งรวม (Projected)</p>
+                          <h4 className="text-4xl lg:text-5xl font-bold text-slate-900 tracking-tighter -ml-1">
+                            ฿{formatNumber2(getFamilySummary().totalProjected, 0)}
+                          </h4>
+                        </div>
+
+                        <div className="space-y-6">
+                          <div>
+                            <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest mb-1">เป้าหมายรวม (Target)</p>
+                            <div className="text-lg font-semibold text-slate-600">฿{formatNumber2(getFamilySummary().totalTarget, 0)}</div>
                           </div>
 
-                          {/* Target */}
-                          <div className="relative rounded-2xl border border-slate-100 bg-white p-5 shadow-sm transition-all hover:shadow-md hover:border-slate-200 group/tooltip">
-                            <div className="absolute inset-0 overflow-hidden rounded-2xl">
-                              <div className="absolute top-0 right-0 p-4 opacity-[0.03]">
-                                <svg xmlns="http://www.w3.org/2000/svg" width="80" height="80" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="10" /></svg>
-                              </div>
-                            </div>
-
-                            <div className="flex items-center gap-1.5 mb-2 relative z-10">
-                              <div className="text-xs font-bold text-slate-500 uppercase tracking-wide">เงินที่ต้องใช้ (Target)</div>
-                              <div className="cursor-help text-slate-300 hover:text-slate-500 transition-colors">
-                                <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><path d="M12 16v-4" /><path d="M12 8h.01" /></svg>
-                              </div>
-
-                              {/* Simplified Tooltip (Above) */}
-                              <div className="hidden group-hover/tooltip:block absolute bottom-full left-0 mb-2 z-[100] w-64 p-4 bg-white/95 backdrop-blur-sm text-slate-700 text-xs shadow-xl border border-slate-200 rounded-xl animate-in fade-in zoom-in-95 duration-200 select-none">
-                                <p className="leading-relaxed">ยอดรวมที่ทุกคนต้องมีเพื่อให้พอใช้จ่ายตามแผนของตัวเอง</p>
-                                <div className="absolute -bottom-1.5 left-3 w-3 h-3 bg-white border-b border-r border-slate-200 rotate-45"></div>
-                              </div>
-                            </div>
-
-                            <div className="flex items-baseline gap-1 relative z-10">
-                              <span className="text-2xl font-bold text-slate-400">฿</span>
-                              <span className="text-3xl font-extrabold text-slate-700 tracking-tight">{formatNumber(getFamilySummary().totalTarget)}</span>
-                            </div>
-                          </div>
-
-                          {/* Gap Analysis */}
-                          <div className={`relative rounded-2xl border p-5 shadow-sm flex flex-col justify-center transition-all hover:shadow-md ${getFamilySummary().totalGap < 0 ? "bg-rose-50/50 border-rose-100" : "bg-emerald-50/50 border-emerald-100"}`}>
-                            <div className="flex items-center justify-between mb-2">
-                              <div className={`text-xs font-bold uppercase tracking-wide ${getFamilySummary().totalGap < 0 ? "text-rose-700" : "text-emerald-700"}`}>
-                                {getFamilySummary().totalGap < 0 ? "ขาดอีก (Shortfall)" : "เพียงพอ (Surplus)"}
-                              </div>
-                              <div className={`p-1 rounded-full ${getFamilySummary().totalGap < 0 ? "bg-white text-rose-600 shadow-sm" : "bg-white text-emerald-600 shadow-sm"}`}>
-                                {getFamilySummary().totalGap < 0
-                                  ? <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9" /><path d="M16 16v4" /><path d="M20 16v4" /><path d="M8 20H3" /><path d="M8 16v4" /><path d="M4 16v4" /><path d="M12 4v16" /></svg>
-                                  : <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" /><polyline points="22 4 12 14.01 9 11.01" /></svg>
-                                }
-                              </div>
-                            </div>
-                            <div className="flex items-baseline gap-1">
-                              <span className={`text-2xl font-bold ${getFamilySummary().totalGap < 0 ? "text-rose-500" : "text-emerald-500"}`}>{getFamilySummary().totalGap < 0 ? "-" : "+"}</span>
-                              <span className={`text-3xl font-extrabold tracking-tight ${getFamilySummary().totalGap < 0 ? "text-rose-700" : "text-emerald-700"}`}>{formatNumber(Math.abs(getFamilySummary().totalGap))}</span>
-                            </div>
+                          <div className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-bold uppercase tracking-wider border ${getFamilySummary().totalGap >= 0 ? "bg-emerald-50 border-emerald-100 text-emerald-700" : "bg-rose-50 border-rose-100 text-rose-700"}`}>
+                            <span className={`w-2 h-2 rounded-full ${getFamilySummary().totalGap >= 0 ? "bg-emerald-500" : "bg-rose-500"}`}></span>
+                            {getFamilySummary().totalGap >= 0 ? "เงินเหลือ" : "ขาดอีก"}
+                            <span className="ml-1 opacity-80">{getFamilySummary().totalGap >= 0 ? "+" : "-"}{formatNumber2(Math.abs(getFamilySummary().totalGap), 0)}</span>
                           </div>
                         </div>
                       </div>
 
-                      <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-                        {/* 2. Cash Flow & Action Plan */}
-                        <div className="space-y-4">
-                          <h4 className="text-sm font-bold text-slate-700 flex items-center gap-2 whitespace-nowrap">
-                            <div className="w-1.5 h-4 bg-amber-500 rounded-full"></div>
-                            สถานะกระแสเงินสด (Cash Flow)
-                            <div className="group/cf relative">
-                              <span className="cursor-help text-slate-300 hover:text-amber-500 transition-colors">
-                                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><path d="M12 16v-4" /><path d="M12 8h.01" /></svg>
-                              </span>
-                              <div className="hidden group-hover/cf:block absolute bottom-full left-0 mb-2 z-[100] w-72 p-4 bg-white/95 backdrop-blur-sm text-slate-700 text-xs font-normal rounded-xl shadow-xl border border-slate-200 animate-in fade-in zoom-in-95 duration-200 select-none whitespace-normal">
-                                <div className="font-bold text-amber-700 mb-2 border-b border-amber-50 pb-1">การวิเคราะห์กระแสเงินสด (Cash Flow Analysis)</div>
-                                <p className="mb-2 leading-relaxed">เปรียบเทียบ <span className="text-emerald-600 font-bold">สิ่งที่ทำได้จริง</span> (เงินออมปัจจุบัน) กับ <span className="text-indigo-600 font-bold">สิ่งที่ควรทำ</span> (เงินออมที่แนะนำ) เพื่อให้บรรลุเป้าหมาย</p>
-                                <ul className="list-disc pl-4 space-y-1 mb-2 text-slate-600">
-                                  <li>ถ้า <span className="text-emerald-600 font-bold">มากกว่า 100%</span> = ออมเกินเป้า (ดีมาก)</li>
-                                  <li>ถ้า <span className="text-amber-600 font-bold">น้อยกว่า 100%</span> = ควรออมเพิ่ม</li>
-                                </ul>
-                                <div className="absolute -bottom-1.5 left-3 w-3 h-3 bg-white border-b border-r border-slate-200 rotate-45"></div>
+                      {/* Monthly Power Card */}
+                      <div className="bg-[#3730a3] p-8 rounded-[2rem] shadow-xl shadow-indigo-900/20 text-white relative overflow-hidden flex flex-col justify-between h-auto min-h-[240px]">
+                        {/* Decor */}
+                        <div className="absolute top-0 right-0 w-40 h-40 bg-indigo-500 rounded-full blur-[60px] -mr-16 -mt-16 opacity-40"></div>
+
+                        <div className="relative z-10">
+                          <div className="flex justify-between items-start mb-10">
+                            <div>
+                              <p className="text-[10px] font-bold text-indigo-300 uppercase tracking-widest mb-1">พลังการออมรายเดือน (Monthly Power)</p>
+                              <div className="flex items-end gap-1">
+                                <span className="text-3xl font-semibold tracking-tight">฿{formatNumber(getFamilySummary().totalMonthlySavingsCurrent)}</span>
+                                <span className="text-xs text-indigo-300 mb-1.5 font-medium">/เดือน</span>
                               </div>
                             </div>
-                          </h4>
-
-                          <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm flex flex-col justify-between">
-                            <div className="space-y-6">
-                              <div>
-                                <div className="flex justify-between items-end mb-2">
-                                  <span className="text-xs text-slate-500 font-medium">ออมได้จริง (Actual)</span>
-                                  <span className="text-lg font-bold text-slate-800">฿{formatNumber(getFamilySummary().totalMonthlySavingsCurrent)}<span className="text-xs font-normal text-slate-400">/เดือน</span></span>
-                                </div>
-                                <div className="flex justify-between items-end mb-2">
-                                  <span className="text-xs text-slate-500 font-medium">ควรจะออม (Recommended)</span>
-                                  <span className="text-lg font-bold text-indigo-600">฿{formatNumber2(getFamilySummary().totalMonthlyNeeded, 0)}<span className="text-xs font-normal text-slate-400">/เดือน</span></span>
-                                </div>
-                                <div className="text-[10px] text-slate-400 mt-1">
-                                  *คิดจากผลรวมเงินออมรายเดือนของทุกคน เทียบกับ ยอดที่ต้องออมรวมเพื่อให้ทุกคนบรรลุเป้าหมาย
-                                </div>
-                              </div>
-
-                              {/* Progress Bar */}
-                              <div>
-                                <div className="h-3 w-full bg-slate-100 rounded-full overflow-hidden shadow-inner">
-                                  <div
-                                    className={`h-full rounded-full transition-all duration-1000 ease-out ${getFamilySummary().totalMonthlySavingsCurrent >= getFamilySummary().totalMonthlyNeeded ? "bg-gradient-to-r from-emerald-500 to-emerald-400" : "bg-gradient-to-r from-amber-500 to-amber-400"}`}
-                                    style={{ width: `${Math.min(100, (getFamilySummary().totalMonthlySavingsCurrent / (getFamilySummary().totalMonthlyNeeded || 1)) * 100)}%` }}
-                                  ></div>
-                                </div>
-                                <div className="flex justify-between mt-2 text-[10px]">
-                                  <span className="text-slate-400">0%</span>
-                                  <span className={getFamilySummary().totalMonthlySavingsCurrent >= getFamilySummary().totalMonthlyNeeded ? "text-emerald-600 font-bold" : "text-amber-600 font-bold"}>
-                                    {((getFamilySummary().totalMonthlySavingsCurrent / (getFamilySummary().totalMonthlyNeeded || 1)) * 100).toFixed(0)}% ของเป้าหมาย
-                                  </span>
-                                </div>
-                              </div>
-
-                              <div className={`p-4 rounded-xl border ${getFamilySummary().totalMonthlySavingsCurrent >= getFamilySummary().totalMonthlyNeeded ? "bg-emerald-50 border-emerald-100" : "bg-amber-50 border-amber-100"}`}>
-                                {getFamilySummary().totalMonthlySavingsCurrent >= getFamilySummary().totalMonthlyNeeded ? (
-                                  <div className="flex gap-3">
-                                    <div className="text-emerald-600 mt-0.5"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" /><polyline points="22 4 12 14.01 9 11.01" /></svg></div>
-                                    <div>
-                                      <div className="text-xs font-bold text-emerald-800">Excellent!</div>
-                                      <div className="text-[11px] text-emerald-700/80 leading-relaxed mt-1">การออมรวมของครอบครัวอยู่ในเกณฑ์ที่ดีเยี่ยม สามารถบรรลุเป้าหมายได้ตามแผน</div>
-                                    </div>
-                                  </div>
-                                ) : (
-                                  <div className="flex gap-3">
-                                    <div className="text-amber-600 mt-0.5"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" /></svg></div>
-                                    <div>
-                                      <div className="text-xs font-bold text-amber-800">Action Required</div>
-                                      <div className="text-[11px] text-amber-700/80 leading-relaxed mt-1">ควรพิจารณาออมเพิ่มอีก <span className="font-bold border-b border-amber-300">฿{formatNumber2(getFamilySummary().totalMonthlyNeeded - getFamilySummary().totalMonthlySavingsCurrent, 0)}</span> ต่อเดือน เพื่อปิดช่องว่างทางการเงิน</div>
-                                    </div>
-                                  </div>
-                                )}
-                              </div>
+                            <div className="p-2 bg-white/10 rounded-lg text-indigo-200">
+                              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2v20" /><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" /></svg>
                             </div>
                           </div>
-                        </div>
 
-                        {/* 3. Detailed Breakdown Analysis (Vertical Card List) */}
-                        <div className="space-y-4">
-                          <h4 className="text-sm font-bold text-slate-700 flex items-center justify-between">
-                            <div className="flex items-center gap-2">
-                              <div className="w-1.5 h-4 bg-indigo-600 rounded-full"></div>
-                              รายละเอียดรายคน ({familyMembers.length})
+                          <div className="space-y-2">
+                            <div className="flex justify-between text-[10px] uppercase font-bold tracking-wider text-indigo-300">
+                              <span>ประสิทธิภาพการออม</span>
+                              <span>{((getFamilySummary().totalMonthlySavingsCurrent / (getFamilySummary().totalMonthlyNeeded || 1)) * 100).toFixed(0)}%</span>
                             </div>
-                            <span className="text-[10px] text-slate-400 font-normal">เรียงตามแผน</span>
-                          </h4>
-
-                          <div className="space-y-3 max-h-[450px] overflow-y-auto pr-1 scrollbar-thin scrollbar-thumb-slate-200">
-                            {familyMembers.map((m) => {
-                              const isCurrent = String(m.id) === String(currentMemberId);
-                              const mInputs = buildRetirementInputs({
-                                form: isCurrent ? form : m.form,
-                                gender: isCurrent ? gender : m.gender,
-                                savingMode: isCurrent ? savingMode : m.savingMode,
-                                returnMode: isCurrent ? returnMode : m.returnMode,
-                                allocations: isCurrent ? allocations : m.allocations
-                              });
-                              const mRes = calculateRetirement(mInputs);
-                              const isGood = mRes.status === "enough";
-                              const progress = Math.min(100, (mRes.projectedFund / (mRes.targetFund || 1)) * 100);
-
-                              // Translation map
-                              const relationMap: Record<string, string> = {
-                                self: "ตนเอง", spouse: "คู่สมรส", child: "บุตร", father: "บิดา", mother: "มารดา", relative: "ญาติ"
-                              };
-                              const relationLabel = relationMap[m.relation || "self"] || m.relation;
-
-                              return (
-                                <div key={m.id} className="group relative bg-white border border-slate-200 rounded-xl p-4 hover:border-indigo-300 transition-all hover:shadow-md">
-                                  <div className="flex items-start justify-between mb-3">
-                                    <div className="flex items-center gap-3">
-                                      <div className={`w-10 h-10 rounded-full flex items-center justify-center text-xs font-bold shadow-sm ring-2 ring-white ${isGood ? "bg-emerald-100 text-emerald-600" : "bg-rose-100 text-rose-600"}`}>
-                                        {m.name.charAt(0)}
-                                      </div>
-                                      <div>
-                                        <div className="font-bold text-slate-700 text-sm group-hover:text-indigo-700 transition-colors">{m.name}</div>
-                                        <div className="text-[10px] text-slate-400">{relationLabel} • อายุ {m.form.currentAge} ปี</div>
-                                      </div>
-                                    </div>
-                                    {isGood ? (
-                                      <div className="flex items-center gap-1 bg-emerald-50 text-emerald-600 px-2 py-1 rounded-md border border-emerald-100">
-                                        <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6 9 17l-5-5" /></svg>
-                                        <span className="text-[10px] font-bold">พอใช้</span>
-                                      </div>
-                                    ) : (
-                                      <div className="flex items-center gap-1 bg-rose-50 text-rose-600 px-2 py-1 rounded-md border border-rose-100">
-                                        <span className="text-[10px] font-bold">ขาด ฿{formatNumber2(Math.abs(mRes.gap), 0)}</span>
-                                      </div>
-                                    )}
-                                  </div>
-
-                                  {/* Progress */}
-                                  <div className="space-y-1 mb-3">
-                                    <div className="flex justify-between text-[10px]">
-                                      <span className="text-slate-500">ความคืบหน้า</span>
-                                      <span className={isGood ? "text-emerald-600 font-bold" : "text-rose-600 font-bold"}>{progress.toFixed(0)}%</span>
-                                    </div>
-                                    <div className="h-1.5 w-full bg-slate-100 rounded-full overflow-hidden">
-                                      <div className={`h-full rounded-full transition-all ${isGood ? "bg-emerald-500" : "bg-amber-500"}`} style={{ width: `${progress}%` }}></div>
-                                    </div>
-                                  </div>
-
-                                  {/* Stats Grid */}
-                                  <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-50">
-                                    <div>
-                                      <div className="text-[9px] text-slate-400 uppercase tracking-wide">Target</div>
-                                      <div className="text-xs font-semibold text-slate-700">฿{formatNumber(mRes.targetFund)}</div>
-                                    </div>
-                                    <div className="text-right">
-                                      <div className="text-[9px] text-slate-400 uppercase tracking-wide">Projected</div>
-                                      <div className="text-xs font-bold text-indigo-600">฿{formatNumber(mRes.projectedFund)}</div>
-                                    </div>
-                                  </div>
-                                </div>
-                              );
-                            })}
+                            <div className="h-1.5 bg-indigo-900/50 rounded-full overflow-hidden">
+                              <div className={`h-full rounded-full ${getFamilySummary().totalMonthlySavingsCurrent >= getFamilySummary().totalMonthlyNeeded ? "bg-emerald-400" : "bg-amber-400"}`} style={{ width: `${Math.min(100, (getFamilySummary().totalMonthlySavingsCurrent / (getFamilySummary().totalMonthlyNeeded || 1)) * 100)}%` }}></div>
+                            </div>
+                            <p className="text-[10px] mt-2 text-indigo-300 opacity-80 leading-relaxed">
+                              {getFamilySummary().totalMonthlySavingsCurrent >= getFamilySummary().totalMonthlyNeeded
+                                ? "เยี่ยมมาก! การออมของทีมเป็นไปตามเป้าหมาย"
+                                : "ทีมควรเพิ่มการออมรายเดือนอีกนิด"}
+                            </p>
                           </div>
                         </div>
                       </div>
+                    </div>
 
-                    </CardContent>
-                  </Card>
+                    {/* 4.2 Member Grid (Right Column - 8 cols) */}
+                    <div className="xl:col-span-8">
+                      <h4 className="font-bold text-slate-900 mb-6 px-2 flex items-center gap-3">
+                        <span className="bg-white border border-slate-200 text-slate-500 px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase tracking-wider shadow-sm">Based on Plans</span>
+                        วิเคราะห์รายบุคคล (Member Analysis)
+                      </h4>
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                        {familyMembers.map((m) => {
+                          const isCurrent = String(m.id) === String(currentMemberId);
+                          const mInputs = buildRetirementInputs({
+                            form: isCurrent ? form : m.form,
+                            gender: isCurrent ? gender : m.gender,
+                            savingMode: isCurrent ? savingMode : m.savingMode,
+                            returnMode: isCurrent ? returnMode : m.returnMode,
+                            allocations: isCurrent ? allocations : m.allocations
+                          });
+                          const mRes = calculateRetirement(mInputs);
+                          const isGood = mRes.status === "enough";
+                          const progress = Math.min(100, (mRes.projectedFund / (mRes.targetFund || 1)) * 100);
+
+                          // Translation map
+                          const relationMap: Record<string, string> = {
+                            self: "ตนเอง", spouse: "คู่สมรส", child: "บุตร", father: "บิดา", mother: "มารดา", relative: "ญาติ"
+                          };
+                          const relationLabel = relationMap[m.relation || "self"] || m.relation;
+
+                          return (
+                            <div key={m.id} onClick={() => handleSwitchMember(m.id)} className={`group relative bg-white rounded-[1.5rem] p-6 border transition-all duration-300 cursor-pointer hover:shadow-xl hover:-translate-y-1 ${isCurrent ? "border-indigo-500 ring-2 ring-indigo-500/20 z-10" : "border-slate-100 hover:border-slate-200"}`}>
+                              <div className="flex justify-between items-start mb-6">
+                                <div className="flex items-center gap-4">
+                                  <div className={`w-12 h-12 rounded-2xl flex items-center justify-center text-lg font-bold shadow-sm transition-transform group-hover:scale-110 ${isCurrent ? "bg-indigo-600 text-white" : "bg-slate-50 text-slate-500"}`}>
+                                    {m.name.charAt(0).toUpperCase()}
+                                  </div>
+                                  <div>
+                                    <h5 className={`font-bold text-base ${isCurrent ? "text-indigo-900" : "text-slate-900"}`}>
+                                      {m.name} {isCurrent && <span className="text-[10px] bg-indigo-50 border border-indigo-100 text-indigo-600 px-1.5 py-0.5 rounded ml-1 align-top">YOU</span>}
+                                    </h5>
+                                    <p className="text-[10px] text-slate-500 font-medium">{relationLabel} • อายุ {mInputs.currentAge}</p>
+                                  </div>
+                                </div>
+                                <div className={`w-8 h-8 rounded-full flex items-center justify-center shadow-sm ${isGood ? "bg-emerald-50 text-emerald-600" : "bg-rose-50 text-rose-600"}`}>
+                                  {isGood ? (
+                                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
+                                  ) : (
+                                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+                                  )}
+                                </div>
+                              </div>
+
+                              <div className="space-y-4">
+                                <div className="flex justify-between items-end">
+                                  <div>
+                                    <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">ความมั่งคั่ง (Wealth)</p>
+                                    <p className="text-xl font-bold text-slate-900 tracking-tight">฿{formatNumber2(mRes.projectedFund, 0)}</p>
+                                  </div>
+                                  <div className="text-right">
+                                    <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">เป้าหมาย (Target)</p>
+                                    <p className={`text-base font-bold ${isGood ? "text-emerald-600" : "text-rose-600"}`}>฿{formatNumber2(mRes.targetFund, 0)}</p>
+                                  </div>
+                                </div>
+
+                                <div className="space-y-1.5">
+                                  <div className="flex justify-between text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                                    <span>ความคืบหน้า</span>
+                                    <span>{progress.toFixed(0)}%</span>
+                                  </div>
+                                  <div className="h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                                    <div className={`h-full rounded-full transition-all duration-500 ${isGood ? "bg-emerald-400" : "bg-rose-500"}`} style={{ width: `${progress}%` }}></div>
+                                  </div>
+                                </div>
+                              </div>
+                            </div>
+                          )
+                        })}
+                      </div>
+                    </div>
+                  </div>
                 </div>
               )}
 
